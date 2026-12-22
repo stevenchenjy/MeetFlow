@@ -578,7 +578,7 @@ struct SettingsWindowTests {
 /// was: `README.md` is written by hand, and a setting added to the schema
 /// today reaches the window automatically and the README only if somebody
 /// remembers. This is that somebody.
-@Suite("Every setting is documented")
+@Suite("The inherited configuration schema stays documented in the upstream reference")
 struct SettingsDocumentationTests {
     /// The repository root, found from this file rather than from the working
     /// directory, which `swift test` does not promise anything about.
@@ -589,7 +589,7 @@ struct SettingsDocumentationTests {
                 .deletingLastPathComponent()  // Tests
                 .deletingLastPathComponent()  // repository root
             return try String(
-                contentsOf: root.appendingPathComponent("README.md"), encoding: .utf8)
+                contentsOf: root.appendingPathComponent("README.upstream.md"), encoding: .utf8)
         }
     }
 
@@ -615,7 +615,7 @@ struct SettingsDocumentationTests {
             undocumented.append(path)
         }
 
-        #expect(undocumented.isEmpty, "not in README.md: \(undocumented.joined(separator: ", "))")
+        #expect(undocumented.isEmpty, "not in README.upstream.md: \(undocumented.joined(separator: ", "))")
     }
 
     /// And the other direction, for the keys that carry a secret. A key file

@@ -10,7 +10,7 @@ import Foundation
 /// as the image was ejected.
 enum AgentCLI {
     static var path: URL {
-        Home.current.url.appendingPathComponent(".local/bin/amanu")
+        Home.current.url.appendingPathComponent(".local/bin/meetflow")
     }
 
     /// Homebrew's standard prefixes. Finder launches do not inherit the shell's

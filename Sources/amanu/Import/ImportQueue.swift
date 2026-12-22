@@ -13,7 +13,11 @@ import Foundation
 /// said so. Here a cancel stops the run and forgets what was waiting at that
 /// moment, and anything that arrives afterwards starts a run of its own.
 struct ImportQueue {
-    private var waiting: [URL] = []
+    struct Batch: Equatable, Sendable {
+        var files: [URL]
+        let summaryAllowed: Bool?
+    }
+    private var waiting: [Batch] = []
     /// Whether a run is going. Only one ever is: imports are serial.
     private(set) var isRunning = false
     /// The run going now was told to stop.
@@ -25,19 +29,24 @@ struct ImportQueue {
     /// false when the run already going will take them, or nothing will.
     mutating func add(_ files: [URL]) -> Bool {
         guard !closed, !files.isEmpty else { return false }
-        waiting.append(contentsOf: files)
+        // A later drop under a different setting is a separate batch. Deciding
+        // after normalization could otherwise publish earlier local-only files.
+        let allowed = PostProcessor.Policy.summaryOptIn
+        if let last = waiting.last, last.summaryAllowed == allowed {
+            waiting[waiting.count - 1].files.append(contentsOf: files)
+        } else {
+            waiting.append(Batch(files: files, summaryAllowed: allowed))
+        }
         guard !isRunning else { return false }
         isRunning = true
         stopping = false
         return true
     }
 
-    /// The next files for the run to import, all of them at once, or nil
-    /// when the run should end.
-    mutating func nextBatch() -> [URL]? {
+    /// Import consecutive files sharing the same summary decision.
+    mutating func nextBatch() -> Batch? {
         guard isRunning, !stopping, !waiting.isEmpty else { return nil }
-        defer { waiting.removeAll(keepingCapacity: true) }
-        return waiting
+        return waiting.removeFirst()
     }
 
     /// Stop the run and forget what was waiting for it. Files added after

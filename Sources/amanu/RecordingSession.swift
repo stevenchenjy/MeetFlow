@@ -47,6 +47,14 @@ final class RecordingSession {
                         + "If it keeps happening, quit and reopen amanu.",
                     "Микрофон не запустился, звонок не записывается. "
                         + "Если повторяется — закройте и снова откройте amanu.")
+            case .systemAudio(SystemAudioRecorder.RecorderError.missingTarget):
+                return localised(
+                    "No meeting audio source found. Recording did not start. Join a supported call and retry.",
+                    "Источник звука встречи не найден. Запись не начата. Подключитесь к звонку и повторите.")
+            case .systemAudio(SystemAudioRecorder.RecorderError.ambiguousTarget):
+                return localised(
+                    "Multiple call apps are active. Close the other calls before recording.",
+                    "Активно несколько приложений для звонков. Завершите другие звонки перед записью.")
             case .systemAudio:
                 return localised(
                     "System audio wouldn't start, so this call is not being recorded. "
@@ -113,10 +121,13 @@ final class RecordingSession {
     private static let watchdogInterval: TimeInterval = 15
     private static let stallThreshold: TimeInterval = 45
 
-    /// Bundle-id families the system tap is following. Starts as whatever
-    /// held the mic when recording began and grows if another call app joins
-    /// mid-session — clicking a Zoom link from a browser call, say.
-    private var tapFamilies: [String]
+    /// A meeting never gains other applications after it has started.
+    private let tapFamilies: [String]
+    /// Captured before audio starts, never upgraded by a later settings change.
+    private var summaryAllowed: Bool?
+    /// Run synchronously on the main actor so the owner can release the
+    /// activity, close the tracks and queue the partial session exactly once.
+    var onSystemAudioLost: (@MainActor () -> Void)?
     private var farEndWarningShown = false
 
     /// Total time spent paused, so meta.json can say how much of the session
@@ -176,18 +187,12 @@ final class RecordingSession {
     /// transcribed or tidied; an auto-start retrying against a refusal used
     /// to leave one behind per attempt.
     func start(systemAudioScope: String = Config.systemAudioScope()) throws {
-        // Point the tap at the call app when we know it. Everything else the
-        // Mac plays — music, notifications, the video you open afterwards —
-        // then stays out of both the transcript and the auto-record loop's
-        // idea of whether the far end is still talking.
-        let scope: SystemAudioRecorder.Scope =
-            (systemAudioScope == "app" && !tapFamilies.isEmpty)
-                ? .apps(tapFamilies)
-                : .everything
         // The marker must precede capture. A kill after either recorder starts
         // must leave enough information for crash recovery to adopt the audio.
+        summaryAllowed = PostProcessor.Policy.summaryOptIn
         writeManifest()
         do {
+            let scope = try SystemAudioRecorder.Scope.recording(systemAudioScope, families: tapFamilies)
             try system.start(writingTo: dir.appendingPathComponent("system.caf"), scope: scope)
         } catch {
             abandonFolder()
@@ -240,9 +245,15 @@ final class RecordingSession {
     func stop(reason: String = "manual") -> Bool {
         watchdog?.invalidate()
         watchdog = nil
-        if pausedSince != nil { resume() }
+        // Keep paused recorders muted until both callbacks have drained.
+        // Calling resume() here could leak a final buffer into either track.
+        if let since = pausedSince {
+            pausedFor += Date().timeIntervalSince(since)
+            pausedSince = nil
+        }
         mic.stop()
         system.stop()
+        isPaused = false
 
         let ended = Date()
         let iso = ISO8601DateFormatter()
@@ -263,6 +274,7 @@ final class RecordingSession {
                 return "all"
             }(),
         ]
+        if let summaryAllowed { meta[SessionState.Key.summaryAllowed] = summaryAllowed }
         if let title { meta["title"] = title }
         meta.merge(context.metaFields) { current, _ in current }
         if pausedFor > 0 { meta["paused_seconds"] = Int(pausedFor) }
@@ -516,6 +528,9 @@ final class RecordingSession {
                 "stop_reason": "recovered-after-crash",
                 "recovered": true,
             ]
+            if Home.current.usesMeetFlow {
+                meta[SessionState.Key.summaryAllowed] = manifest[SessionState.Key.summaryAllowed]
+            }
             if let title = manifest["title"] as? String { meta["title"] = title }
             if let app = manifest["app"] as? String { meta["app"] = app }
             if let calendar = manifest["calendar"] as? [String: Any] {
@@ -612,6 +627,7 @@ final class RecordingSession {
         } else {
             manifest["pid"] = ProcessInfo.processInfo.processIdentifier
         }
+        if let summaryAllowed { manifest[SessionState.Key.summaryAllowed] = summaryAllowed }
         if let title { manifest["title"] = title }
         manifest.merge(context.metaFields) { current, _ in current }
         if mic.firstBufferAt != nil || system.firstBufferAt != nil {
@@ -754,7 +770,17 @@ final class RecordingSession {
             )
         }
 
-        followCallApp(now: now)
+        if case .apps = system.scope {
+            do {
+                try system.refresh()
+            } catch {
+                FileHandle.standardError.write(Data("stopping scoped recording: \(error)\n".utf8))
+                if let onSystemAudioLost { onSystemAudioLost() }
+                else { stop(reason: "audio-source-lost") }
+                return
+            }
+        }
+        checkFarEnd(now: now)
 
         // Which microphone is the right one is not settled once at the start.
         // The call app can move to another device without anything
@@ -776,22 +802,7 @@ final class RecordingSession {
 
     private var manifestOffsetsWritten = false
 
-    /// Keep the tap pointed at the call as its processes come and go, and
-    /// notice if that leaves us recording silence.
-    private func followCallApp(now: Date) {
-        if case .apps = system.scope {
-            let settings = Config.autoRecord()
-            let mic = MicActivityMonitor.check(
-                callApps: settings.callApps, ignoring: settings.ignoreApps
-            )
-            // A second call app joining the session counts too: clicking a Zoom
-            // link during a browser call is an ordinary thing to do, and the
-            // far-end track shouldn't go quiet because of it.
-            let families = Array(Set(tapFamilies).union(mic.families)).sorted()
-            if families != tapFamilies { tapFamilies = families }
-            system.refresh(scope: .apps(tapFamilies))
-        }
-
+    private func checkFarEnd(now: Date) {
         // The failure mode of a scoped tap is silence with no error: a tap on
         // the wrong process delivers zeroed buffers for as long as you like.
         // If you have been talking and nothing has come back for five minutes,
@@ -806,6 +817,12 @@ final class RecordingSession {
         ) else { return }
         let farEndSilentFor = now.timeIntervalSince(system.lastSoundAt ?? startedAt)
         farEndWarningShown = true
+        if Home.current.usesMeetFlow {
+            notifyUser(
+                title: "MeetFlow · No remote audio",
+                body: "No remote sound for five minutes. Check the call output and system audio permission.")
+            return
+        }
         let detail: (String, String)
         if case .apps = system.scope {
             detail = (

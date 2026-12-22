@@ -56,8 +56,8 @@ struct LLMBackend: Sendable {
     ///   - anthropicModel: an Anthropic model somebody chose, for the API and
     ///     the `claude` CLI both. nil — the default — leaves the API on the
     ///     summary's default model and the CLI on Claude Code's own.
-    ///   - openAIModel: the model for the OpenAI API only. Codex keeps its
-    ///     own configured model: API model ids (including our default
+    ///   - openAIModel: the model for the OpenAI API only. Codex uses its
+    ///     own default model: API model ids (including our default
     ///     `gpt-5`) may not be supported by a ChatGPT subscription.
     static func available(
         preference: String = "auto",
@@ -70,10 +70,19 @@ struct LLMBackend: Sendable {
         // not brought a fake of its own.
         if let supplied = Home.current.languageModels { return supplied(preference) }
         let settings = Config.summary()
+        func codexBackend() -> LLMBackend? {
+            guard let path = cliPath("codex") else { return nil }
+            return codexCLI(
+                path: path, model: codexCLIModel ?? settings.codexCLIModel, effort: settings.codexCLIEffort)
+        }
+        // A pinned Codex workflow must not even probe other agents or read
+        // unrelated API credentials, including when Codex is not installed.
+        if preference == "codex-cli" {
+            return codexBackend().map { [$0] } ?? []
+        }
         let openAIModelID = overriddenOpenAIModel ?? settings.openAIModel
         let effectiveClaudeCLIModel = claudeCLIModel ?? anthropicModel
             ?? settings.claudeCLIModel ?? settings.configuredModel
-        let effectiveCodexCLIModel = codexCLIModel ?? settings.codexCLIModel
 
         var candidates: [LLMBackend] = []
         if let claude = cliPath("claude") {
@@ -83,10 +92,7 @@ struct LLMBackend: Sendable {
         if let key = Config.anthropicKey() {
             candidates.append(anthropic(key: key, model: anthropicModel ?? settings.model))
         }
-        if let codex = cliPath("codex") {
-            candidates.append(codexCLI(
-                path: codex, model: effectiveCodexCLIModel, effort: settings.codexCLIEffort))
-        }
+        if let codex = codexBackend() { candidates.append(codex) }
         // Not simply the OpenAI key: an OpenAI-compatible endpoint has a key
         // of its own — see `Credentials.summaryOpenAIKey`.
         if let key = Credentials.summaryOpenAIKey() {
@@ -206,198 +212,6 @@ struct LLMBackend: Sendable {
     }
 
     // MARK: - OpenAI
-
-    /// `codex exec` prints a running trace to stdout, so the answer is read
-    /// from the file it writes with `--output-last-message` rather than
-    /// scraped out of the log.
-    private static func codexCLI(path: String, model: String?, effort: String?) -> LLMBackend {
-        // When `model` is nil, the CLI resolves its model from its own config
-        // or default; we never report the OpenAI API's model in its place.
-        LLMBackend(name: "codex-cli", model: model, reasoningEffort: effort) { system, prompt in
-            let output = FileManager.default.temporaryDirectory
-                .appendingPathComponent("amanu-codex-\(UUID().uuidString).txt")
-            defer { try? FileManager.default.removeItem(at: output) }
-
-            _ = try await run(
-                executable: path,
-                arguments: codexArguments(output: output, model: model, effort: effort),
-                input: "\(system)\n\n\(prompt)",
-                timeout: 1800
-            )
-            guard let text = try? String(contentsOf: output, encoding: .utf8),
-                  !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            else { throw LLMError.emptyResponse("codex-cli") }
-            return text
-        }
-    }
-
-    /// How `codex exec` is asked. Codex is an agent too, and the transcript is
-    /// as untrusted here as it is for `claude`: the read-only sandbox keeps
-    /// any command the meeting talks it into from writing or reaching the
-    /// network, it runs in an empty scratch directory so no project's
-    /// `AGENTS.md` is read into it, and `--ephemeral` keeps the meeting out of
-    /// Codex's own session files. It still reads the person's config.toml,
-    /// on purpose: that is where a custom provider lives, and without it the
-    /// CLI may not be able to answer at all.
-    ///
-    /// But config.toml is also where MCP servers live, and the sandbox does
-    /// not cover them: a tool an MCP server offers runs in that server's
-    /// process, with whatever it can reach. So every server the file names
-    /// is switched off for this run, one by one — `-c mcp_servers={}` does
-    /// nothing, because codex merges a table given on the command line into
-    /// the one in the file rather than replacing it (checked against codex
-    /// 0.145.0 with a config of its own). A server has to be named exactly:
-    /// disabling one the file does not define stops codex with "invalid
-    /// transport", and the name is split on dots, so a server whose name has
-    /// one cannot be reached this way. Then the file is not read at all.
-    ///
-    /// `mcpServers` is nil when the file defines servers that could not be
-    /// told apart, which is answered the same way.
-    static func codexArguments(
-        output: URL,
-        model: String? = nil,
-        effort: String? = nil,
-        mcpServers: [String]? = codexMCPServers()
-    ) -> [String] {
-        var arguments = [
-            "exec",
-            "--skip-git-repo-check",
-            "--sandbox", "read-only",
-            "--ephemeral",
-        ]
-        if let mcpServers, mcpServers.allSatisfy(isBareTOMLKey) {
-            for server in mcpServers {
-                arguments += ["-c", "mcp_servers.\(server).enabled=false"]
-            }
-        } else {
-            arguments.append("--ignore-user-config")
-        }
-        if let model { arguments += ["--model", model] }
-        if let effort, isBareTOMLKey(effort) {
-            arguments += ["-c", "model_reasoning_effort=\"\(effort)\""]
-        }
-        arguments += [
-            "--output-last-message", output.path,
-            "-",
-        ]
-        return arguments
-    }
-
-    /// The MCP servers the person's codex config defines, read from
-    /// `$CODEX_HOME/config.toml` or `~/.codex/config.toml`.
-    static func codexMCPServers() -> [String]? {
-        let home = Home.current.variable("CODEX_HOME").map { Home.current.expanding($0) }
-            ?? Home.current.url.appendingPathComponent(".codex", isDirectory: true)
-        let configFile = home.appendingPathComponent("config.toml")
-        guard FileManager.default.fileExists(atPath: configFile.path) else { return [] }
-        // If a config file exists but cannot be read or decoded, fail closed
-        // (`nil` → `--ignore-user-config`) rather than assuming it has no MCPs.
-        guard let text = try? String(contentsOf: configFile, encoding: .utf8) else { return nil }
-        return mcpServerNames(inTOML: text)
-    }
-
-    /// The server names under `mcp_servers` in a TOML document, in the three
-    /// shapes TOML allows: `[mcp_servers.name]` (or a subtable of it), a key
-    /// under `[mcp_servers]`, and a dotted key at the top level.
-    ///
-    /// Not a full TOML parser, and it fails closed: any non-comment line that
-    /// mentions `mcp_servers` in a form this reader cannot account for —
-    /// including inline tables, quoted `["mcp_servers".name]`, or profile-scoped
-    /// `[profiles.*.mcp_servers.*]` — returns nil so codex skips the user config
-    /// rather than leaving an unrecognized MCP server enabled.
-    static func mcpServerNames(inTOML text: String) -> [String]? {
-        let name = #"\s*("([^"]*)"|'([^']*)'|([A-Za-z0-9_-]+))"#
-        let header = try! NSRegularExpression(pattern: #"^\s*\[\s*mcp_servers\s*\."# + name)
-        let dotted = try! NSRegularExpression(pattern: #"^\s*mcp_servers\s*\."# + name)
-        let key = try! NSRegularExpression(pattern: "^" + name + #"\s*[=.]"#)
-
-        func capture(_ regex: NSRegularExpression, in line: String) -> String? {
-            let range = NSRange(line.startIndex..., in: line)
-            guard let match = regex.firstMatch(in: line, range: range) else { return nil }
-            for group in 2...4 {
-                if let found = Range(match.range(at: group), in: line) {
-                    return String(line[found])
-                }
-            }
-            return nil
-        }
-
-        func stripComment(_ line: String) -> String {
-            var quote: Character?
-            var escaped = false
-            var out = ""
-            for ch in line {
-                if let active = quote {
-                    out.append(ch)
-                    if active == "\"" && escaped {
-                        escaped = false
-                    } else if active == "\"" && ch == "\\" {
-                        escaped = true
-                    } else if ch == active {
-                        quote = nil
-                    }
-                } else {
-                    if ch == "#" { break }
-                    if ch == "\"" || ch == "'" { quote = ch }
-                    out.append(ch)
-                }
-            }
-            return out
-        }
-
-        var names: [String] = []
-        var section: String?
-        var inMultilineString = false
-        for raw in text.split(whereSeparator: \.isNewline) {
-            let rawLine = String(raw)
-            // Track basic multiline string fences (`"""` / `'''`) so lines
-            // inside strings are never mistaken for TOML headers.
-            let fenceCount = rawLine.components(separatedBy: "\"\"\"").count - 1
-                + rawLine.components(separatedBy: "'''").count - 1
-            if inMultilineString {
-                if fenceCount % 2 == 1 { inMultilineString = false }
-                continue
-            }
-            let code = stripComment(rawLine)
-            let trimmed = code.trimmingCharacters(in: .whitespaces)
-            if trimmed.isEmpty { continue }
-            if fenceCount % 2 == 1 { inMultilineString = true }
-
-            if trimmed.hasPrefix("[") {
-                section = trimmed
-                let compact = trimmed.filter { !$0.isWhitespace }
-                if compact == "[mcp_servers]" { continue }
-                if let found = capture(header, in: code) {
-                    names.append(found)
-                    continue
-                }
-                if trimmed.contains("mcp_servers") { return nil }
-                continue
-            }
-            if section == nil, let found = capture(dotted, in: code) {
-                names.append(found)
-                continue
-            }
-            if let section,
-               section.filter({ !$0.isWhitespace }) == "[mcp_servers]" {
-                if let found = capture(key, in: code) {
-                    names.append(found)
-                    continue
-                }
-                return nil
-            }
-            if code.contains("mcp_servers")
-                && (section == nil || code.contains("{") || code.contains("mcp_servers.")) {
-                return nil
-            }
-        }
-        var seen = Set<String>()
-        return names.filter { seen.insert($0).inserted }
-    }
-
-    private static func isBareTOMLKey(_ name: String) -> Bool {
-        !name.isEmpty && name.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "_" || $0 == "-") }
-    }
 
     private static func openAI(key: String, model: String, baseURL: String) -> LLMBackend {
         LLMBackend(name: "openai-api", model: model) { system, prompt in

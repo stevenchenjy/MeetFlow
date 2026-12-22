@@ -116,6 +116,11 @@ final class AutoRecordController {
     private let now: () -> Date
     private var timer: Timer?
     private var micActiveSince: Date?
+    // A different call app cannot borrow the previous one's start delay
+    // or keep a scoped recording alive after its original meeting ends.
+    private var candidateFamilies: Set<String> = []
+    private var recordedFamilies: Set<String> = []
+    private var recordingMeet: Bool { recordedFamilies == [GoogleMeetMonitor.bundleID] }
     private var micIdleSince: Date?
     /// Calendar occurrences already dealt with, keyed by event and start, and
     /// holding the start so old ones can be forgotten. An event identifier is
@@ -226,16 +231,19 @@ final class AutoRecordController {
         micActiveSince = nil
         startFailures = 0
         if !newValue {
+            // The disabled loop no longer evaluates call end. End an automatic
+            // session now, including a paused one, while keeping manual control.
+            if let session = currentSession?(), session.trigger != .manual {
+                stop("auto-record-disabled")
+            }
             if phase != .recording { phase = .watching }
             lastDecision = localised("auto-record off", "автозапись выключена")
         }
     }
 
-    /// How `auto_record.enabled` is written: cleared when on, since on is the
-    /// default and a config file is meant to read as a list of the things
-    /// somebody changed — the same convention the setup form uses.
+    /// A positive choice must survive relaunch even with a safe off default.
     nonisolated static func writeEnabled(_ on: Bool) -> Bool {
-        Config.update(path: ["auto_record", "enabled"], value: on ? nil : false)
+        Config.update(path: ["auto_record", "enabled"], value: on)
     }
 
     // MARK: - what the user did
@@ -290,17 +298,33 @@ final class AutoRecordController {
             return
         }
 
-        let mic = checkMic(settings)
+        let session = currentSession?()
+        var mic = checkMic(settings)
+        let families = Set(mic.families)
+        if session == nil {
+            recordedFamilies.removeAll()
+            if families != candidateFamilies {
+                candidateFamilies = families
+                micActiveSince = nil
+            }
+        } else if recordingMeet {
+            mic.active = mic.meetStatus == .inCall
+        } else if !recordedFamilies.isEmpty {
+            mic.active = !recordedFamilies.isDisjoint(with: families)
+        }
 
         if mic.active {
             if micActiveSince == nil { micActiveSince = now }
             micIdleSince = nil
         } else {
             micActiveSince = nil
-            if micIdleSince == nil { micIdleSince = now }
+            // Ambiguity between two active calls is not a quiet interval.
+            if session == nil && !families.isEmpty {
+                micIdleSince = nil
+            } else if micIdleSince == nil { micIdleSince = now }
         }
 
-        if let session = currentSession?() {
+        if let session {
             observe(session, mic: mic)
             evaluateStop(session: session, settings: settings, now: now, mic: mic)
         } else {
@@ -331,7 +355,7 @@ final class AutoRecordController {
         mic: MicActivityMonitor.Result
     ) {
         let idleFor = micIdleSince.map { now.timeIntervalSince($0) } ?? 0
-        let callOver = !mic.active && idleFor > settings.stopDelay
+        let callOver = !mic.active && mic.families.isEmpty && idleFor > settings.stopDelay
         // A new call is a new episode: whatever was refused during the last
         // one says nothing about this one.
         if callOver { startFailures = 0 }
@@ -372,6 +396,11 @@ final class AutoRecordController {
             return
         }
 
+        guard mic.families.count <= 1 else {
+            lastDecision = "Multiple call apps detected. Keep only one call active."
+            return
+        }
+
         if settings.calendar, let calendar,
            now.timeIntervalSince(lastCalendarCheck) >= Self.calendarInterval {
             lastCalendarCheck = now
@@ -396,6 +425,14 @@ final class AutoRecordController {
             return
         }
         guard let since = micActiveSince else {
+            if mic.meetStatus == .needsAccessibility {
+                lastDecision = "For Google Meet, allow MeetFlow in System Settings → Privacy & Security → Accessibility."
+                return
+            }
+            if mic.meetStatus == .unverified {
+                lastDecision = "No Meet call confirmed. Keep the meeting open in its own Chrome window."
+                return
+            }
             lastDecision = mic.allHolders.isEmpty
                 ? localised("ready", "готов")
                 : localised("mic held by ", "микрофон занят: ")
@@ -406,6 +443,10 @@ final class AutoRecordController {
 
         let held = now.timeIntervalSince(since)
         guard held >= settings.startDelay else {
+            if candidateFamilies == [GoogleMeetMonitor.bundleID] {
+                lastDecision = "Google Meet detected. Recording will start shortly."
+                return
+            }
             lastDecision = localised(
                 "\(mic.names.joined(separator: ", ")) on the mic for \(Int(held))s",
                 "\(mic.names.joined(separator: ", ")) держит микрофон \(Int(held)) с")
@@ -430,6 +471,7 @@ final class AutoRecordController {
         _ trigger: RecordingSession.Trigger, _ context: MeetingContext, now: Date
     ) -> Bool {
         if startRecording?(trigger, context) == true {
+            recordedFamilies = Set(context.appFamilies)
             phase = .recording
             startFailures = 0
             return true
@@ -523,8 +565,11 @@ final class AutoRecordController {
             return
         }
 
+        // Browser output could be a completely unrelated tab. Losing the
+        // in-call control must stop the recording even if music is playing.
         let micIdleFor = micIdleSince.map { now.timeIntervalSince($0) } ?? 0
-        if !mic.active, micIdleFor > settings.stopDelay, farEndQuietFor > settings.stopDelay {
+        if !mic.active, micIdleFor > settings.stopDelay,
+           recordingMeet || farEndQuietFor > settings.stopDelay {
             lastDecision = localised("stopped — the call ended", "остановила — звонок кончился")
             stop("call-ended")
             return

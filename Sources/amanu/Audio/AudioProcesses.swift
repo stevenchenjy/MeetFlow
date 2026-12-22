@@ -67,7 +67,18 @@ enum AudioProcesses {
     /// the system, so it can be tested.
     static func matching(families: [String], in processes: [Process]) -> [Process] {
         guard !families.isEmpty else { return [] }
-        return processes.filter { belongs($0, to: families) }
+        // The tap and microphone routing must follow the same subset of a
+        // family that can actually trigger a call. A Chrome Stable Meet tab
+        // authorizes neither Chrome Beta nor Canary, even under a shared prefix.
+        return processes.filter { process in
+            guard belongs(process, to: families),
+                  !MicActivityMonitor.excludedZoomProcess(process.bundleID) else { return false }
+            if process.bundleID.hasPrefix(GoogleMeetMonitor.bundleID)
+                || families == [GoogleMeetMonitor.bundleID] {
+                return MicActivityMonitor.isStableChrome(process.bundleID)
+            }
+            return true
+        }
     }
 
     /// Settings accept bundle-id prefixes or display names. A Chromium helper
@@ -86,6 +97,15 @@ enum AudioProcesses {
         return families.contains { entry in
             let entry = entry.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !entry.isEmpty else { return false }
+            if MicActivityMonitor.defaultCallApps.contains(entry) {
+                // A user-visible app name cannot stand in for a vetted ID.
+                // Keep helpers, but not unrelated apps with a shared prefix.
+                if entry == GoogleMeetMonitor.bundleID {
+                    return MicActivityMonitor.isStableChrome(process.bundleID)
+                }
+                if entry.hasSuffix(".") { return process.bundleID.hasPrefix(entry) }
+                return process.bundleID == entry || process.bundleID.hasPrefix(entry + ".")
+            }
             return (!process.bundleID.isEmpty && process.bundleID.hasPrefix(entry))
                 || names.contains { $0.caseInsensitiveCompare(entry) == .orderedSame }
         }

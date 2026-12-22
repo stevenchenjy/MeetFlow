@@ -44,8 +44,8 @@ struct Setup: ParsableCommand {
 /// are local to this Mac and let the CLI reuse the existing daemon instead of
 /// starting a second recorder beside it.
 enum SetupRequest {
-    private static let show = Notification.Name("me.samat.amanu.show-setup")
-    private static let acknowledged = Notification.Name("me.samat.amanu.show-setup-ack")
+    private static let show = Notification.Name("local.meetflow.mac.show-setup")
+    private static let acknowledged = Notification.Name("local.meetflow.mac.show-setup-ack")
 
     @MainActor
     private final class Reply {

@@ -1,6 +1,6 @@
 import Foundation
 
-/// Answers "is a call app holding the microphone right now?" — the signal that
+/// Answers "is there evidence of a call right now?" — the signal that
 /// starts and ends an automatic recording.
 ///
 /// It asks Core Audio which *processes* are running input rather than whether
@@ -30,69 +30,50 @@ enum MicActivityMonitor {
         "com.prakashjoshipax.VoiceInk",
     ]
 
-    /// Bundle-id prefixes that mean "a call is happening". Prefixes rather than
-    /// exact ids because the process that actually opens the mic is often a
-    /// helper: Chrome's is `com.google.Chrome.helper`, Teams ships several.
-    /// Browsers are in here because Meet and Zoom-in-a-tab are the common case;
-    /// the cost is that a browser holding the mic for anything else looks like
-    /// a meeting, which the minimum-duration rule then throws away.
-    static let defaultCallApps: [String] = [
-        // Meeting apps.
-        "us.zoom.xos",
-        "com.microsoft.teams",
-        "com.microsoft.SkypeForBusiness",
-        "com.skype.skype",
-        "com.cisco.webexmeetingsapp",
-        "com.webex.meetingmanager",
-        "Cisco-Systems.Spark",
-        "com.tinyspeck.slackmacgap",
-        "ru.yandex.desktop.telemost",
-        "ru.unlimitedtech.express.desktop",
-        "kontur.talk",
-        "vc.dion.desktop",
-
-        // Messengers with calls. Telegram has separate App Store and direct-
-        // download clients, with unrelated bundle ids.
-        "ru.keepcoder.Telegram",
-        "com.tdesktop.Telegram",
-        "net.whatsapp.WhatsApp",
-        "org.whispersystems.signal-desktop",
-        "com.viber.osx",
-        "jp.naver.line.mac",
-        "com.tencent.xinWeChat",
-        "com.apple.FaceTime",
-        // Calls relayed from iPhone can hold the mic in Apple's shared audio
-        // service instead of the visible FaceTime or Phone app. Following the
-        // service also points the far-end tap at the process playing the call.
-        "com.apple.mobilephone",
-        "com.apple.avconferenced",
-        "avconferenced",  // Executable-name fallback when Core Audio omits its bundle id.
-        "com.hnc.Discord",
-
-        // Browsers. Web meeting apps and installed PWAs inherit one of these
-        // families, so Meet, Whereby, Teams, Zoom and similar calls in a tab
-        // need no service-specific entry.
-        "com.google.Chrome",
-        "com.google.Chrome.helper",
-        "org.mozilla.firefox",
-        "com.apple.Safari",
-        "com.apple.WebKit.GPU",
-        "company.thebrowser.Browser",
-        "com.brave.Browser",
-        "com.microsoft.edgemac",
-        "com.operasoftware.Opera",
-        "com.vivaldi.Vivaldi",
-        "org.chromium.Chromium",
-        "ru.yandex.desktop.yandex-browser",
-        "com.duckduckgo.macos.browser",
-        "com.kagi.kagimacOS",
-        "app.zen-browser.zen",
-        "company.thebrowser.dia",
-        "ai.perplexity.comet",
+    /// Match the installed applications, including their audio helpers.
+    /// Additional hosts can be enabled explicitly in the settings.
+    static let defaultCallApps = [
+        "us.zoom.",
+        "com.larksuite.macos.lark",
+        "com.tencent.meeting",
+        "com.tencent.tencentmeeting",
+        GoogleMeetMonitor.bundleID,
     ]
 
+    static func excludedZoomProcess(_ bundleID: String) -> Bool {
+        ["us.zoom.ZoomClips", "us.zoom.ZoomPhone"].contains {
+            bundleID == $0 || bundleID.hasPrefix($0 + ".")
+        }
+    }
+
+    static func isStableChrome(_ bundleID: String) -> Bool {
+        let chrome = GoogleMeetMonitor.bundleID
+        return bundleID == chrome || bundleID == chrome + ".helper"
+            || bundleID.hasPrefix(chrome + ".helper.")
+    }
+
+    private static func chrome(_ process: AudioProcesses.Process) -> Bool {
+        process.bundleID.hasPrefix(GoogleMeetMonitor.bundleID)
+            || (process.bundleID.isEmpty && process.name.hasPrefix("Google Chrome"))
+    }
+
+    private static func eligible(
+        _ process: AudioProcesses.Process, apps: [String], ignoring: [String]
+    ) -> Bool {
+        guard process.runningInput || (chrome(process) && process.runningOutput),
+              !alwaysIgnored.contains(process.bundleID), !excludedZoomProcess(process.bundleID),
+              !ignoring.contains(process.bundleID), !ignoring.contains(process.name)
+        else { return false }
+        if chrome(process) {
+            // A stable Chrome window cannot verify a Beta/Canary session.
+            guard isStableChrome(process.bundleID),
+                  !ignoring.contains(GoogleMeetMonitor.bundleID) else { return false }
+        }
+        return apps.isEmpty || AudioProcesses.belongs(process, to: apps)
+    }
+
     struct Result {
-        /// True when at least one process that counts as a call holds the mic.
+        /// Native input, or Chrome audio in a verified Meet call.
         var active: Bool
         /// Human-readable names of those processes, for the menu and the log.
         var names: [String]
@@ -103,6 +84,8 @@ enum MicActivityMonitor {
         /// Everything holding the mic, including what we filtered out. Useful
         /// when explaining "why isn't it recording" without a debugger.
         var allHolders: [String]
+        /// Only set when a permitted Chrome audio client is active.
+        var meetStatus: GoogleMeetMonitor.Status?
     }
 
     /// - Parameters:
@@ -116,10 +99,17 @@ enum MicActivityMonitor {
             // No per-process view: we cannot separate our own capture from
             // anyone else's, and a monitor that mistakes itself for a meeting
             // is worse than no monitor. Auto-record simply stays off.
+            GoogleMeetMonitor.invalidate()
             return Result(active: false, names: [], families: [], allHolders: [])
         }
 
-        return evaluate(processes: processes, callApps: callApps, ignoring: ignoring)
+        let needsMeet = processes.contains {
+            chrome($0) && eligible($0, apps: callApps, ignoring: ignoring)
+        }
+        if !needsMeet { GoogleMeetMonitor.invalidate() }
+        return evaluate(
+            processes: processes, callApps: callApps, ignoring: ignoring,
+            meetStatus: needsMeet ? GoogleMeetMonitor.status() : .unverified)
     }
 
     /// The judgement itself, over a given list of processes — the same rule,
@@ -127,26 +117,35 @@ enum MicActivityMonitor {
     static func evaluate(
         processes: [AudioProcesses.Process],
         callApps: [String],
-        ignoring: [String] = []
+        ignoring: [String] = [],
+        meetStatus: GoogleMeetMonitor.Status = .unverified
     ) -> Result {
-        let holders = processes.filter(\.runningInput)
         var names: [String] = []
         var families: [String] = []
-        for holder in holders {
-            if alwaysIgnored.contains(holder.bundleID) { continue }
-            if ignoring.contains(holder.bundleID) || ignoring.contains(holder.name) { continue }
-            if !callApps.isEmpty && !AudioProcesses.belongs(holder, to: callApps) { continue }
+        var browser: GoogleMeetMonitor.Status?
+        for holder in processes where eligible(holder, apps: callApps, ignoring: ignoring) {
+            if chrome(holder) {
+                browser = meetStatus
+                continue
+            }
             names.append(holder.name)
             if let family = AudioProcesses.family(of: holder, knownApps: callApps),
                !families.contains(family) {
                 families.append(family)
             }
         }
+        // Keep both identities when calls overlap. The automatic trigger
+        // waits for a unique source and manual start can explain the conflict.
+        if browser == .inCall {
+            names.append("Google Meet")
+            families.append(GoogleMeetMonitor.bundleID)
+        }
         return Result(
-            active: !names.isEmpty,
+            active: families.count == 1,
             names: names,
             families: families,
-            allHolders: holders.map(\.name)
+            allHolders: processes.filter(\.runningInput).map(\.name),
+            meetStatus: browser
         )
     }
 }

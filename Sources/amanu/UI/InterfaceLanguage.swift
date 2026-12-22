@@ -136,6 +136,7 @@ enum InterfaceLanguage: String, CaseIterable, Sendable {
 /// version numbers: translating a name is how a window ends up naming
 /// something that does not exist.
 func localised(_ english: String, _ russian: String) -> String {
+    if Home.current.usesMeetFlow { return english.replacingOccurrences(of: "Amanu", with: "MeetFlow").replacingOccurrences(of: "amanu", with: "MeetFlow") }
     switch InterfaceLanguage.current {
     case .english: return english
     case .russian: return russian

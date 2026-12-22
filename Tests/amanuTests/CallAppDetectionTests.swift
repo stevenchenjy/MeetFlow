@@ -21,6 +21,7 @@ struct CallAppDetectionTests {
     }
 
     private let callApps = ["us.zoom.xos", "com.google.Chrome"]
+    private let appleCalls = ["com.apple.avconferenced", "avconferenced", "com.apple.mobilephone"]
 
     @Test("A listed call app on the mic is a meeting")
     func listedAppCounts() {
@@ -41,7 +42,7 @@ struct CallAppDetectionTests {
             process("com.spotify.client", name: "Spotify", object: 2, output: true),
         ]
         let result = MicActivityMonitor.evaluate(
-            processes: processes, callApps: MicActivityMonitor.defaultCallApps)
+            processes: processes, callApps: appleCalls)
 
         #expect(result.active)
         #expect(result.names == ["avconferenced"])
@@ -54,7 +55,7 @@ struct CallAppDetectionTests {
     func phoneAppCounts() {
         let result = MicActivityMonitor.evaluate(
             processes: [process("com.apple.mobilephone", name: "Phone", input: true)],
-            callApps: MicActivityMonitor.defaultCallApps)
+            callApps: appleCalls)
 
         #expect(result.active)
         #expect(result.families == ["com.apple.mobilephone"])
@@ -65,7 +66,7 @@ struct CallAppDetectionTests {
     func idleCallServiceDoesNotCount(output: Bool) {
         let result = MicActivityMonitor.evaluate(
             processes: [process("com.apple.avconferenced", name: "avconferenced", output: output)],
-            callApps: MicActivityMonitor.defaultCallApps)
+            callApps: appleCalls)
 
         #expect(!result.active)
         #expect(result.families.isEmpty)
@@ -77,7 +78,7 @@ struct CallAppDetectionTests {
         let processes = [process("com.apple.avconferenced", name: "avconferenced", input: true)]
         #expect(!MicActivityMonitor.evaluate(processes: processes, callApps: callApps).active)
         #expect(!MicActivityMonitor.evaluate(
-            processes: processes, callApps: MicActivityMonitor.defaultCallApps,
+            processes: processes, callApps: appleCalls,
             ignoring: [entry]).active)
     }
 
@@ -86,6 +87,7 @@ struct CallAppDetectionTests {
     func relayedCallStartsAndStopsRecording() {
         var settings = Config.AutoRecordSettings()
         settings.calendar = false
+        settings.callApps = appleCalls
         settings.startDelay = 10
         settings.stopDelay = 15
         var now = Date(timeIntervalSince1970: 1_800_000_000)
@@ -129,9 +131,7 @@ struct CallAppDetectionTests {
         #expect(stops == ["call-ended"])
     }
 
-    /// These are defaults rather than setup advice: without their bundle-id
-    /// family, a call in one of these apps or browsers never starts a recording.
-    @Test("Popular call apps and browsers start automatic recording", arguments: [
+    @Test("Other call apps and browsers require explicit opt-in", arguments: [
         "net.whatsapp.WhatsApp",
         "org.whispersystems.signal-desktop",
         "com.microsoft.teams2",
@@ -155,10 +155,10 @@ struct CallAppDetectionTests {
         "vc.dion.desktop",
     ])
     func popularCallAppsAndBrowsersCount(bundleID: String) {
-        let result = MicActivityMonitor.evaluate(
-            processes: [process(bundleID, name: "Call", input: true)],
-            callApps: MicActivityMonitor.defaultCallApps)
-
+        let candidate = process(bundleID, name: "Call", input: true)
+        #expect(!MicActivityMonitor.evaluate(
+            processes: [candidate], callApps: MicActivityMonitor.defaultCallApps).active)
+        let result = MicActivityMonitor.evaluate(processes: [candidate], callApps: [bundleID])
         #expect(result.active)
         #expect(!result.families.isEmpty)
     }
@@ -171,7 +171,7 @@ struct CallAppDetectionTests {
         let result = MicActivityMonitor.evaluate(
             processes: [process("com.google.Chrome.helper.Renderer",
                                 name: "Google Chrome Helper", input: true)],
-            callApps: callApps)
+            callApps: callApps, meetStatus: .inCall)
 
         #expect(result.active)
         #expect(result.families == ["com.google.Chrome"])

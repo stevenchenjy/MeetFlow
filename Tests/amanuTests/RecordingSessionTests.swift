@@ -58,11 +58,15 @@ final class FakeSystemRecorder: SystemTrackRecorder {
 
     func start(writingTo url: URL, scope: SystemAudioRecorder.Scope) throws {
         if let startError { throw startError }
+        self.scope = scope
         started = true
         if writesFile { try Data(repeating: 1, count: 64).write(to: url) }
     }
     func stop() { stopped = true }
-    func refresh(scope newScope: SystemAudioRecorder.Scope) {}
+    var refreshError: Error?
+    func refresh() throws {
+        if let refreshError { throw refreshError }
+    }
     func installLiveAudioSink(_ sink: LiveAudioBufferRelay.Sink?) {}
     func setLiveAudioPaused(_ paused: Bool) {}
 }

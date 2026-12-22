@@ -74,7 +74,7 @@ final class StatusWindow {
             backing: .buffered,
             defer: false
         )
-        panel.title = "amanu"
+        panel.title = Home.current.usesMeetFlow ? "MeetFlow" : "amanu"
         // An ordinary window at the ordinary level: it goes behind whatever
         // you bring forward, like everything else. State that must be visible
         // without hunting for a window is the Dock icon's job — it turns red

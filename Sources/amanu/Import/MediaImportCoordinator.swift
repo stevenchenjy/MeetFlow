@@ -82,6 +82,7 @@ actor MediaImportCoordinator {
     /// means stop the batch and remove the current unpublished staging folder.
     func importFiles(
         _ sources: [URL],
+        summaryAllowed: Bool? = PostProcessor.Policy.summaryOptIn,
         progress: @escaping @Sendable (Update) -> Void = { _ in }
     ) async -> Result {
         cancellationRequested = false
@@ -98,6 +99,7 @@ actor MediaImportCoordinator {
                     source,
                     index: offset + 1,
                     total: sources.count,
+                    summaryAllowed: summaryAllowed,
                     progress: progress)
                 switch outcome {
                 case .imported(let session):
@@ -134,6 +136,7 @@ actor MediaImportCoordinator {
         _ source: URL,
         index: Int,
         total: Int,
+        summaryAllowed: Bool?,
         progress: @escaping @Sendable (Update) -> Void
     ) async throws -> OneOutcome {
         progress(Update(
@@ -172,7 +175,7 @@ actor MediaImportCoordinator {
         try checkCancellation()
 
         let importedAt = now()
-        let meta: [String: Any] = [
+        var meta: [String: Any] = [
             "title": source.deletingPathExtension().lastPathComponent,
             "started": ISO8601DateFormatter().string(from: importedAt),
             "ended": ISO8601DateFormatter().string(from: importedAt),
@@ -188,6 +191,9 @@ actor MediaImportCoordinator {
                 "sha256": digest,
             ],
         ]
+        if Home.current.usesMeetFlow {
+            meta[SessionState.Key.summaryAllowed] = summaryAllowed ?? false
+        }
         let data = try JSONSerialization.data(
             withJSONObject: meta, options: [.prettyPrinted, .sortedKeys])
         // The completion marker is deliberately the last file written. A

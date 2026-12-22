@@ -11,7 +11,7 @@ import os.lock
 final class SystemAudioRecorder {
     /// Whose output lands on the far-end track.
     enum Scope: Equatable {
-        /// Everything the Mac plays. Safe and indiscriminate: notification
+        /// Everything the Mac plays. Explicit opt-in only: notification
         /// dings, music and the video you opened afterwards all count as "the
         /// meeting", both in the transcript and in the auto-record loop's
         /// judgement of whether anyone is still talking.
@@ -20,9 +20,23 @@ final class SystemAudioRecorder {
         /// app. Cleaner recordings, and a far-end silence signal that means
         /// what it says.
         case apps([String])
+
+        /// Only an explicit "all" may create a global tap. A missing target
+        /// (including a manual or calendar start) must not expand the scope.
+        static func recording(_ setting: String, families: [String]) throws -> Scope {
+            if setting == "all" { return .everything }
+            let targets = Set(families.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty })
+            guard let target = targets.first else { throw RecorderError.missingTarget }
+            guard targets.count == 1 else { throw RecorderError.ambiguousTarget }
+            return .apps([target])
+        }
     }
 
     enum RecorderError: Error, CustomStringConvertible {
+        case missingTarget
+        case ambiguousTarget
+        case tapUpdateFailed(OSStatus)
         case tapCreationFailed(OSStatus)
         case tapFormatUnreadable(OSStatus)
         case aggregateCreationFailed(OSStatus)
@@ -32,6 +46,9 @@ final class SystemAudioRecorder {
 
         var description: String {
             switch self {
+            case .missingTarget: return "no matching meeting audio process"
+            case .ambiguousTarget: return "multiple meeting apps are active"
+            case .tapUpdateFailed(let s): return "process tap refresh failed (OSStatus \(s))"
             case .tapCreationFailed(let s):
                 return "process tap creation failed (OSStatus \(s)) — check System Settings → Privacy & Security → Screen & System Audio Recording"
             case .tapFormatUnreadable(let s): return "couldn't read tap stream format (OSStatus \(s))"
@@ -43,11 +60,10 @@ final class SystemAudioRecorder {
         }
     }
 
-    private(set) var scope: Scope = .everything
+    private(set) var scope: Scope = .apps([])
     /// The audio objects currently in the tap. Compared on refresh so a tap is
     /// only rewritten when the app's set of processes has actually changed.
     private var tappedObjects: [AudioObjectID] = []
-    private var refreshFailed = false
 
     private var tapID = AudioObjectID(kAudioObjectUnknown)
     private var aggregateID = AudioObjectID(kAudioObjectUnknown)
@@ -104,11 +120,11 @@ final class SystemAudioRecorder {
     /// Start capturing system audio as PCM in `url` (use a .caf extension —
     /// CAF needs no finalization pass, so a crash mid-meeting loses nothing
     /// already written).
-    func start(writingTo url: URL, scope: Scope = .everything) throws {
+    func start(writingTo url: URL, scope: Scope) throws {
         guard !isRecording else { return }
 
-        let (description, objects) = Self.describe(scope)
-        self.scope = objects.isEmpty ? .everything : scope
+        let (description, objects) = try Self.describe(scope)
+        self.scope = scope
         tappedObjects = objects
 
         var newTapID = AudioObjectID(kAudioObjectUnknown)
@@ -148,21 +164,12 @@ final class SystemAudioRecorder {
         liveAudio.isPaused = paused
     }
 
-    /// Re-point the tap at the app's processes as they come and go — a
-    /// browser renderer restarted by a reloaded tab, a helper the call app
-    /// spawns when someone shares their screen, or a second call app joining
-    /// the session. Cheap enough for the 15-second liveness tick.
-    ///
-    /// The tap's description is settable, so this never touches the aggregate
-    /// device or the file — nothing about the recording is interrupted. If the
-    /// system refuses, the existing tap keeps running and we say so once
-    /// rather than every fifteen seconds for an hour.
-    func refresh(scope newScope: Scope) {
-        guard isRecording, tapID != kAudioObjectUnknown else { return }
-        guard case .apps = newScope else { return }
-
-        let (description, objects) = Self.describe(newScope)
-        guard !objects.isEmpty, objects != tappedObjects else { return }
+    /// Re-point the tap at replacement helpers of the original meeting app.
+    /// The caller finalizes the recording if the target or the update fails.
+    func refresh() throws {
+        guard isRecording, tapID != kAudioObjectUnknown, case .apps = scope else { return }
+        let (description, objects) = try Self.describe(scope)
+        guard objects != tappedObjects else { return }
 
         var address = AudioObjectPropertyAddress(
             mSelector: kAudioTapPropertyDescription,
@@ -175,18 +182,8 @@ final class SystemAudioRecorder {
                 tapID, &address, 0, nil, UInt32(MemoryLayout<CATapDescription>.size), pointer
             )
         }
-        guard status == noErr else {
-            if !refreshFailed {
-                refreshFailed = true
-                FileHandle.standardError.write(Data(
-                    ("system tap: can't update the tapped processes (OSStatus \(status)) — "
-                        + "keeping the ones it started with\n").utf8
-                ))
-            }
-            return
-        }
+        guard status == noErr else { throw RecorderError.tapUpdateFailed(status) }
         tappedObjects = objects
-        scope = newScope
         FileHandle.standardError.write(Data(
             "system tap: now following \(objects.count) process(es)\n".utf8
         ))
@@ -194,33 +191,37 @@ final class SystemAudioRecorder {
 
     // MARK: -
 
-    /// Build a tap description for a scope, plus the audio objects it covers.
-    /// An app scope that matches no running process comes back as a global tap
-    /// — recording everything is wrong in a small way, recording nothing is
-    /// wrong in the way that loses the meeting.
-    private static func describe(_ scope: Scope) -> (CATapDescription, [AudioObjectID]) {
+    /// Both initial capture and refresh use this selection. An empty process
+    /// list never becomes a global tap. The matcher is injectable for tests
+    /// without creating a tap or asking Core Audio about active processes.
+    static func describe(
+        _ scope: Scope,
+        available: () -> [AudioProcesses.Process]? = AudioProcesses.all
+    ) throws -> (CATapDescription, [AudioObjectID]) {
+        let description: CATapDescription
         var objects: [AudioObjectID] = []
         var bundleIDs: [String] = []
-        if case .apps(let families) = scope {
-            let processes = AudioProcesses.matching(families: families)
-            objects = processes.map(\.object)
-            bundleIDs = Array(Set(processes.map(\.bundleID))).sorted()
-            if objects.isEmpty {
-                FileHandle.standardError.write(Data(
-                    ("system tap: nothing running for \(families.joined(separator: ", ")) — "
-                        + "recording all system audio instead\n").utf8
-                ))
+        switch scope {
+        case .everything:
+            description = CATapDescription(stereoGlobalTapButExcludeProcesses: [])
+        case .apps(let families):
+            guard let family = families.first,
+                  !family.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            else { throw RecorderError.missingTarget }
+            guard families.count == 1 else { throw RecorderError.ambiguousTarget }
+            let processes = AudioProcesses.matching(families: families, in: available() ?? []).filter {
+                $0.object != kAudioObjectUnknown
             }
+            objects = processes.map(\.object).sorted()
+            guard !objects.isEmpty else { throw RecorderError.missingTarget }
+            bundleIDs = Array(Set(processes.map(\.bundleID).filter { !$0.isEmpty })).sorted()
+            description = CATapDescription(stereoMixdownOfProcesses: objects)
         }
-
-        let description = objects.isEmpty
-            ? CATapDescription(stereoGlobalTapButExcludeProcesses: [])
-            : CATapDescription(stereoMixdownOfProcesses: objects)
         description.name = "amanu system tap"
         description.isPrivate = true
         description.muteBehavior = .unmuted
 
-        if !objects.isEmpty, #available(macOS 26.0, *) {
+        if !bundleIDs.isEmpty, #available(macOS 26.0, *) {
             // Ask the system to keep following these apps across restarts: a
             // call app that relaunches mid-meeting otherwise drops out of the
             // tap silently, and a silent far-end track is the failure this

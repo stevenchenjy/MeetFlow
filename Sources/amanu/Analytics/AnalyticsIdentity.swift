@@ -27,6 +27,7 @@ enum AnalyticsIdentity {
     /// answer for somebody who never wrote the switch down, and a file that
     /// cannot be parsed may well be the one that says `"analytics": false`.
     static func isEnabled() -> Bool {
+        if Home.current.usesMeetFlow { return false }
         switch Config.file() {
         case .absent: return isEnabled(in: [:])
         case .parsed(let json): return isEnabled(in: json)

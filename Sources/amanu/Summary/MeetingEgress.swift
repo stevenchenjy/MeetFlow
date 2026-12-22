@@ -37,7 +37,7 @@ enum MeetingEgress {
         let anthropicModel: String?
         /// nil when nobody chose one: the `claude` CLI uses Claude Code's own default.
         let claudeCLIModel: String?
-        /// nil when nobody chose one: `codex exec` uses Codex's own configured model.
+        /// nil when nobody chose one: `codex exec` uses Codex's default model.
         let codexCLIModel: String?
     }
 
@@ -127,9 +127,11 @@ enum MeetingEgress {
             }
             return "\(backend.name)=\(backend.model ?? "-")"
         }
-        parts += [summary.openAIBaseURL, summary.ollamaBaseURL]
-        parts += [Config.anthropicKey(), Credentials.summaryOpenAIKey()].map { key in
-            key.map { digest($0) } ?? "-"
+        if route.preference != "codex-cli" {
+            parts += [summary.openAIBaseURL, summary.ollamaBaseURL]
+            parts += [Config.anthropicKey(), Credentials.summaryOpenAIKey()].map { key in
+                key.map { digest($0) } ?? "-"
+            }
         }
         if purpose == .summary {
             parts += [summary.template, summary.language ?? "-"]

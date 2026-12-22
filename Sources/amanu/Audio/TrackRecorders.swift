@@ -29,7 +29,7 @@ protocol MicTrackRecorder: AnyObject {
 protocol SystemTrackRecorder: AnyObject {
     func start(writingTo url: URL, scope: SystemAudioRecorder.Scope) throws
     func stop()
-    func refresh(scope newScope: SystemAudioRecorder.Scope)
+    func refresh() throws
     var scope: SystemAudioRecorder.Scope { get }
     var firstBufferAt: Date? { get }
     var lastSoundAt: Date? { get }

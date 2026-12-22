@@ -25,7 +25,7 @@ final class AppUpdates: NSObject, SPUUpdaterDelegate {
     init(gate: UpdateGate) {
         self.gate = gate
         super.init()
-        guard Runtime.supportsPersistentFeatures else { return }
+        guard !Home.current.usesMeetFlow, Runtime.supportsPersistentFeatures else { return }
         controller = SPUStandardUpdaterController(
             startingUpdater: true,
             updaterDelegate: self,

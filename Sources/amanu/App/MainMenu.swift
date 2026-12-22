@@ -50,7 +50,7 @@ extension Run {
             keyEquivalent: ""
         )
         updates.target = settingsTarget
-        appMenu.addItem(updates)
+        if !Home.current.usesMeetFlow { appMenu.addItem(updates) }
         appMenu.addItem(.separator())
         // Quit routes through terminate so the delegate is asked first — it
         // stops to ask when a meeting is being recorded — and so

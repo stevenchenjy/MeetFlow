@@ -42,7 +42,7 @@ struct TranscribeFile: ParsableCommand {
     @Flag(name: .customLong("stdout"), help: "Print the transcript instead of writing it to a file.")
     var toStandardOutput = false
 
-    @Flag(name: .long, help: "Also name the speakers and write a summary, as for a meeting.")
+    @Flag(name: .long, help: "Include a Codex summary when cloud summaries are enabled in MeetFlow.")
     var summary = false
 
     @Flag(
@@ -262,7 +262,13 @@ struct FileTranscriber: Sendable {
     /// file by its hash, which is what makes a second run cheap — asking for
     /// another format re-renders the transcript instead of running the model.
     private func session(for source: URL) async throws -> URL {
-        let result = await importer.importFiles([source])
+        let allowed = PostProcessor.Policy.summaryOptIn
+        if summary, allowed == false {
+            throw Refused(description: "Enable Codex summaries in MeetFlow before using --summary.")
+        }
+        // Publish the choice atomically with the import. A background sweep
+        // can see the folder before this command resumes from the actor.
+        let result = await importer.importFiles([source], summaryAllowed: summary && allowed == true)
         if let failure = result.failures.first {
             throw Refused(description: failure.message)
         }
@@ -278,7 +284,9 @@ struct FileTranscriber: Sendable {
         // menu gave it: a duplicate is reused, not re-decided. `--summary`
         // takes the note back either way, because now somebody has asked.
         if summary {
-            SessionState.update(session, with: [SessionState.Key.transcriptOnly: nil])
+            var fields: [String: Any?] = [SessionState.Key.transcriptOnly: nil]
+            if Home.current.usesMeetFlow { fields[SessionState.Key.summaryAllowed] = true }
+            try SessionState.amend(session, with: fields)
         } else if result.imported.first != nil {
             SessionState.update(session, with: [SessionState.Key.transcriptOnly: true])
         }

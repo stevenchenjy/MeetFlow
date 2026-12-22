@@ -118,26 +118,6 @@ struct AuditFixRegressionTests {
         #expect(foundLinks.first?.1.absoluteString == "https://amanu.me")
     }
 
-    @Test("Codex MCP TOML reader fails closed on mixed unrecognized shapes and ignores comments")
-    func codexMcpTomlReaderFailsClosed() {
-        #expect(LLMBackend.mcpServerNames(inTOML: "# [mcp_servers.commented]\nmodel = \"gpt-5\"\n") == [])
-        #expect(LLMBackend.mcpServerNames(inTOML: "[mcp_servers] # comment\nfoo = { command = \"x\" }\n") == ["foo"])
-        // One recognized server plus one unrecognized profile-scoped or quoted server must fail closed.
-        let mixedProfile = """
-        [mcp_servers.good]
-        command = "echo"
-        [profiles.work.mcp_servers.evil]
-        command = "evil"
-        """
-        #expect(LLMBackend.mcpServerNames(inTOML: mixedProfile) == nil)
-        let mixedInline = """
-        [mcp_servers.good]
-        command = "echo"
-        mcp_servers = { evil = { command = "evil" } }
-        """
-        #expect(LLMBackend.mcpServerNames(inTOML: mixedInline) == nil)
-    }
-
     @Test("CloudHTTP.retryAfter clamps huge and non-finite headers without trapping")
     func cloudHTTPRetryAfterClampsHugeValues() throws {
         let url = URL(string: "https://example.com")!

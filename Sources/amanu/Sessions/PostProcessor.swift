@@ -32,6 +32,13 @@ enum PostProcessor {
                 summary: MeetingEgress.route(for: .summary) != nil)
         }
 
+        /// Sampled at capture/selection, before an import may wait in a queue.
+        /// Upstream sessions have no such flag and keep their original policy.
+        static var summaryOptIn: Bool? {
+            guard Home.current.usesMeetFlow else { return nil }
+            return Config.unreadableReason == nil && Config.summary().enabled
+        }
+
         /// The configured policy, narrowed by what the session says about
         /// itself.
         ///
@@ -45,9 +52,18 @@ enum PostProcessor {
         /// is shown the same way. The command's `--summary` takes the note
         /// back, and the session is then finished like any other.
         static func configured(for dir: URL) -> Policy {
-            guard SessionState.value(dir, SessionState.Key.transcriptOnly) as? Bool == true
-            else { return configured }
-            return Policy(names: false, summary: false)
+            let meta = SessionState.read(dir)
+            let localOnly = Policy(names: false, summary: false)
+            if meta?[SessionState.Key.transcriptOnly] as? Bool == true { return localOnly }
+            if Home.current.usesMeetFlow {
+                // Both the session and the current global switch must agree.
+                // Neither a failed job nor an explicit retry overrides consent.
+                guard let flag = meta?[SessionState.Key.summaryAllowed] as? NSNumber,
+                      CFGetTypeID(flag) == CFBooleanGetTypeID(), flag.boolValue,
+                      summaryOptIn == true else { return localOnly }
+                return Policy(names: false, summary: true)
+            }
+            return configured
         }
     }
 
@@ -77,7 +93,11 @@ enum PostProcessor {
     static func outstanding(
         _ dir: URL, policy: Policy? = nil, retryingFailed: Bool = false
     ) -> Work {
-        let policy = policy ?? .configured(for: dir)
+        var effective = policy ?? .configured(for: dir)
+        if Home.current.usesMeetFlow, policy != nil {
+            effective.names = false
+            effective.summary = effective.summary && Policy.configured(for: dir).summary
+        }
         let fm = FileManager.default
         func exists(_ name: String) -> Bool {
             fm.fileExists(atPath: dir.appendingPathComponent(name).path)
@@ -96,11 +116,11 @@ enum PostProcessor {
         guard exists("transcript.json"), !TranscriptVersions.isRequested(dir) else { return Work() }
 
         var work = Work()
-        work.names = policy.names
+        work.names = effective.names
             && !exists(SpeakerNames.file)
             && !gaveUp(SessionState.Key.speakersStatus, SessionState.Key.speakersFailedFor,
                        .speakerNames)
-        work.summary = policy.summary
+        work.summary = effective.summary
             && !hasCurrentSummary(dir, meta: meta)
             && !gaveUp(SessionState.Key.summaryStatus, SessionState.Key.summaryFailedFor,
                        .summary)

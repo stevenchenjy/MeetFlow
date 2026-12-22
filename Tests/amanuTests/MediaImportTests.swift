@@ -80,6 +80,37 @@ struct MediaImportTests {
         #expect(await normalizer.normalized == ["first.wav", "last.wav"])
     }
 
+    @Test("Queued GUI imports carry the decision at drop time, even across a settings change")
+    func importConsentFollowsSelection() async throws {
+        let home = Home.consentFixture()
+        defer { try? FileManager.default.removeItem(at: home.url) }
+        try await Home.$scoped.withValue(home) {
+            var queue = ImportQueue()
+            let local = home.url.appendingPathComponent("local.wav")
+            let shared = home.url.appendingPathComponent("shared.wav")
+            try Data([1]).write(to: local)
+            try Data([2]).write(to: shared)
+            try home.writeConfig(["summary": ["enabled": false]])
+            _ = queue.add([local])
+            try home.writeConfig(["summary": ["enabled": true]])
+            _ = queue.add([shared])
+            let coordinator = MediaImportCoordinator(root: home.defaultRecordings, normalizer: StubNormalizer())
+            for expected in [false, true] {
+                let next = queue.nextBatch()
+                let batch = try #require(next)
+                #expect(batch.summaryAllowed == expected)
+                #expect(batch.files == [expected ? shared : local])
+                let result = await coordinator.importFiles(batch.files, summaryAllowed: batch.summaryAllowed)
+                let dir = try #require(result.imported.first?.session)
+                #expect(SessionState.value(dir, SessionState.Key.summaryAllowed) as? Bool == expected)
+                #expect(PostProcessor.Policy.configured(for: dir).summary == expected)
+            }
+            let duplicate = await coordinator.importFiles([local])
+            let dir = try #require(duplicate.duplicates.first?.existingSession)
+            #expect(!PostProcessor.Policy.configured(for: dir).summary)
+        }
+    }
+
     @Test("Files added during an import keep their order in the pending queue")
     func pendingFilesAreQueued() {
         let first = URL(fileURLWithPath: "/tmp/first.wav")
@@ -95,7 +126,7 @@ struct MediaImportTests {
 
         #expect(started)
         #expect(!startedAgain, "a second run was started beside the first")
-        #expect(batch == [first, second, third])
+        #expect(batch?.files == [first, second, third])
         #expect(another == nil)
         #expect(!restarted)
     }
@@ -119,11 +150,11 @@ struct MediaImportTests {
         let next = queue.nextBatch()
         let restartedAgain = queue.runEnded()
 
-        #expect(first == [cancelled])
+        #expect(first?.files == [cancelled])
         #expect(!lateStarted, "the run winding down is still the only run")
         #expect(afterCancel == nil, "a cancelled run went on to the next batch")
         #expect(restarted, "the files dropped during the cancel were thrown away")
-        #expect(next == [late], "what was waiting at the cancel is cancelled with it")
+        #expect(next?.files == [late], "what was waiting at the cancel is cancelled with it")
         #expect(!restartedAgain)
     }
 

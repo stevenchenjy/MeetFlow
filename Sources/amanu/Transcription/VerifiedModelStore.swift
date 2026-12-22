@@ -175,7 +175,7 @@ struct VerifiedModelStore: Sendable {
         (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init) ?? 0
     }
 
-    private static func verify(_ url: URL, against manifest: Manifest) throws {
+    static func verify(_ url: URL, against manifest: Manifest) throws {
         let size = (try url.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init) ?? -1
         guard size == manifest.expectedBytes else {
             throw Error.invalidSize(expected: manifest.expectedBytes, actual: size)

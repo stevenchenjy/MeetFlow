@@ -6,17 +6,19 @@ import os.lock
 @main
 struct Amanu: ParsableCommand {
     static let configuration = CommandConfiguration(
-        commandName: "amanu",
+        commandName: "meetflow",
         abstract: "Local meeting recorder + transcriber. Records mic and system audio as two tracks, then transcribes on-device.",
         subcommands: [
             Run.self, Setup.self, Doctor.self, Install.self, Sessions.self, FormatTranscripts.self,
             ProcessSession.self, TranscribeFile.self,
-            Record.self, AnalyticsCommand.self,
+            Record.self, AnalyticsCommand.self, WorkflowReport.self,
         ],
         defaultSubcommand: Run.self
     )
 
     static func main() {
+        // New recordings and derived files are private to the current account.
+        umask(0o077)
         let args = Runtime.meaningfulArguments(Array(CommandLine.arguments.dropFirst()))
         main(args)
     }
@@ -42,7 +44,7 @@ struct Run: ParsableCommand {
         // Someone already recording is the answer to "start amanu": show them
         // its window rather than starting a second recorder beside it.
         if SingleInstance.handOverToRunningCopy() {
-            FileHandle.standardError.write(Data("amanu is already running\n".utf8))
+            FileHandle.standardError.write(Data("MeetFlow is already running\n".utf8))
             return
         }
 
@@ -74,20 +76,20 @@ struct Run: ParsableCommand {
             let forwarded = ["run"] + (out.map { ["--out", $0] } ?? [])
             if Runtime.handOffToBundle(bundle, arguments: forwarded) {
                 FileHandle.standardError.write(Data(
-                    "opened Amanu.app — permissions belong to the app, not to this terminal\n".utf8))
+                    "Opened MeetFlow.app with its own macOS permissions\n".utf8))
                 return
             }
             // Carrying on is better than refusing to start, but the grants
             // this copy collects are the terminal's and someone should know.
-            let warning = "warning: could not open Amanu.app; running here instead, and macOS "
+            let warning = "warning: could not open MeetFlow.app. Running here means macOS "
                 + "will attribute any permission granted now to this terminal rather than "
-                + "to amanu\n"
+                + "to MeetFlow\n"
             FileHandle.standardError.write(Data(warning.utf8))
         }
 
         // Keep the command line pointing at this bundle, so agents and
         // scripts reach the same signed program the app runs.
-        if case .success(true) = AgentCLI.install() {
+        if !Home.current.usesMeetFlow, case .success(true) = AgentCLI.install() {
             FileHandle.standardError.write(Data(
                 "pointed \(AgentCLI.path.path) at this app\n".utf8))
         }
@@ -264,6 +266,17 @@ final class AppController {
     /// Built on first use, like the others, and for a stronger reason: most
     /// copies of amanu will never be asked who wrote them.
     private lazy var aboutWindow = AboutWindow()
+    private lazy var workflowWindow: WorkflowWindow = {
+        let workflow = WorkflowWindow()
+        workflow.isRecording = { [weak self] in self?.isRecording == true }
+        workflow.finished = { [weak self] in
+            self?.startAutomaticFeatures(requestCalendarAccess: false)
+            self?.offerSetup()
+            self?.autoRecord.reloadSettings()
+            self?.showAutoRecord()
+        }
+        return workflow
+    }()
     private lazy var setupWindow: SetupWindow = {
         let setup = SetupWindow()
         setup.isRecording = { [weak self] in self?.isRecording == true }
@@ -291,6 +304,7 @@ final class AppController {
     private let calendar: CalendarWatcher?
     private let autoRecord: AutoRecordController
     private var session: RecordingSession?
+    private var pendingManualMeet: Task<Void, Never>?
     /// Whether a meeting is being recorded. The session itself stays private —
     /// four things need this one fact about it (the settings form, the setup
     /// form, the update gate, and the quit alert) and none of them need the
@@ -568,7 +582,9 @@ final class AppController {
             guard let self else { return }
             var combined = MediaImportCoordinator.Result()
             while let batch = imports.nextBatch() {
-                let result = await mediaImport.importFiles(batch) { [weak self] update in
+                let result = await mediaImport.importFiles(
+                    batch.files, summaryAllowed: batch.summaryAllowed
+                ) { [weak self] update in
                     Task { @MainActor [weak self] in self?.showImport(update) }
                 }
                 combined.imported.append(contentsOf: result.imported)
@@ -650,17 +666,46 @@ final class AppController {
     /// wanted, and scripts should be able to say it twice.
     private func perform(_ action: RecordRequest.Action) {
         switch action {
-        case .start where session == nil: toggle()
-        case .stop where session != nil: toggle()
+        case .start where session == nil && pendingManualMeet == nil: toggle()
+        case .stop where session != nil || pendingManualMeet != nil: toggle()
         case .toggle: toggle()
         case .start, .stop: break
         }
     }
 
     private func toggle() {
-        if session == nil {
-            autoRecord.noteManualStart()
-            startSession(trigger: .manual, context: currentContext())
+        if pendingManualMeet != nil {
+            cancelManualCheck()
+        } else if session == nil {
+            let settings = Config.autoRecord()
+            let mic = MicActivityMonitor.check(callApps: settings.callApps, ignoring: settings.ignoreApps)
+            if mic.families.isEmpty && mic.meetStatus == .unverified {
+                // In manual mode the first click may be the first AX scan.
+                // Retry only the intended browser and only while this request lives.
+                pendingManualMeet = Task { [weak self] in
+                    do { try await Task.sleep(for: .milliseconds(850)) } catch { return }
+                    guard let self, !Task.isCancelled else { return }
+                    pendingManualMeet = nil
+                    guard session == nil else { return }
+                    let settings = Config.autoRecord()
+                    let verified = MicActivityMonitor.check(callApps: settings.callApps, ignoring: settings.ignoreApps)
+                    guard verified.families == [GoogleMeetMonitor.bundleID] else {
+                        notifyUser(title: "MeetFlow · Recording did not start",
+                                   body: "Keep Meet visible in its own Chrome window and retry with one active call.",
+                                   replacing: Self.startFailedBanner)
+                        return
+                    }
+                    startManual(verified)
+                }
+                return
+            }
+            if mic.families.isEmpty && mic.meetStatus == .needsAccessibility {
+                notifyUser(title: "MeetFlow · Recording did not start",
+                           body: "Enable Accessibility for MeetFlow to recognize Google Meet in Chrome.",
+                           replacing: Self.startFailedBanner)
+                return
+            }
+            startManual(mic)
         } else {
             autoRecord.noteManualStop()
             stopSession(reason: "manual")
@@ -681,6 +726,10 @@ final class AppController {
     /// `auto_record.enabled` like every other surface does, so the answer
     /// survives a relaunch and Settings shows the same thing.
     private func toggleAutoRecord() {
+        if Home.current.usesMeetFlow, !autoRecord.enabled {
+            showSettings()
+            return
+        }
         autoRecord.setEnabled(!autoRecord.enabled)
         showAutoRecord()
     }
@@ -756,16 +805,18 @@ final class AppController {
 
     /// What we can tell about a meeting being started by hand: whichever call
     /// app is already holding the microphone, plus the calendar's view of now.
-    private func currentContext() -> MeetingContext {
-        let settings = Config.autoRecord()
-        let mic = MicActivityMonitor.check(
-            callApps: settings.callApps, ignoring: settings.ignoreApps
-        )
-        return MeetingContext(
+    private func startManual(_ mic: MicActivityMonitor.Result) {
+        let context = MeetingContext(
             meeting: calendar?.bestMatch(for: Date()),
             app: mic.names.first,
             appFamilies: mic.families
         )
+        if startSession(trigger: .manual, context: context) { autoRecord.noteManualStart() }
+    }
+
+    private func cancelManualCheck() {
+        pendingManualMeet?.cancel()
+        pendingManualMeet = nil
     }
 
     /// Whether a recording is running once this returns. The auto-record
@@ -775,14 +826,24 @@ final class AppController {
         guard session == nil else { return true }
         do {
             let newSession = try RecordingSession(root: root, context: context, trigger: trigger)
+            newSession.onSystemAudioLost = { [weak self, weak newSession] in
+                guard let self, let newSession, self.session === newSession else { return }
+                self.stopSession(reason: "audio-source-lost")
+                notifyUser(
+                    title: "MeetFlow · Recording stopped",
+                    body: "The call audio source was lost. Review the saved audio.",
+                    opening: newSession.dir)
+            }
             try newSession.start()
+            cancelManualCheck()
             session = newSession
             FileHandle.standardError.write(Data(
                 "● recording (\(trigger.rawValue)) → \(newSession.dir.path)\n".utf8
             ))
             if trigger != .manual {
                 notifyUser(
-                    title: localised("amanu — recording started", "amanu — запись началась"),
+                    title: Home.current.usesMeetFlow ? "MeetFlow · Recording started"
+                        : localised("amanu — recording started", "amanu — запись началась"),
                     body: context.folderSuffix ?? newSession.dir.lastPathComponent,
                     opening: newSession.dir
                 )
@@ -799,7 +860,8 @@ final class AppController {
             // it: an auto-start retrying against the same refusal has nothing
             // new to say the second time.
             notifyUser(
-                title: localised("amanu — recording failed", "amanu — не удалось начать запись"),
+                title: Home.current.usesMeetFlow ? "MeetFlow · Recording failed"
+                    : localised("amanu — recording failed", "amanu — не удалось начать запись"),
                 body: (error as? RecordingSession.StartFailure)?.bannerBody ?? "\(error)",
                 replacing: Self.startFailedBanner)
             return false
@@ -839,6 +901,7 @@ final class AppController {
     private static let startFailedBanner = "recording-start-failed"
 
     private func stopSession(reason: String = "manual") {
+        cancelManualCheck()
         if let recordingActivity {
             ProcessInfo.processInfo.endActivity(recordingActivity)
             self.recordingActivity = nil
@@ -983,7 +1046,7 @@ final class AppController {
     /// have to click again before you can type in it is a small insult.
     func showSettings() {
         NSApp.activate(ignoringOtherApps: true)
-        settings.show()
+        if Home.current.usesMeetFlow { workflowWindow.show() } else { settings.show() }
     }
 
     /// About, from either menu. Activating for the same reason Settings
@@ -1005,7 +1068,7 @@ final class AppController {
     func showSetup() {
         NSApp.activate(ignoringOtherApps: true)
         offerSetup()
-        setupWindow.show()
+        if Home.current.usesMeetFlow { workflowWindow.show() } else { setupWindow.show() }
     }
 
     /// Offer the wizard in both menus, or in neither.

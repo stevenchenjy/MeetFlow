@@ -402,7 +402,8 @@ enum Config {
         // that cannot be taken back: while the file has never been readable,
         // the switch is taken to be off. The backstops still apply to a
         // recording started by hand.
-        settings.enabled = flag(.autoRecordEnabled, in: json) && !settingsUnknown
+        settings.enabled = flag(.autoRecordEnabled, in: json)
+            && (Home.current.usesMeetFlow ? unreadableReason == nil : !settingsUnknown)
         settings.micActivity = flag(.autoRecordMicActivity, in: json)
         settings.calendar = flag(.autoRecordCalendar, in: json)
         settings.startDelay = number(.autoRecordStartDelay, in: json)
@@ -426,9 +427,8 @@ enum Config {
     /// "the far end has gone quiet" starts meaning the call ended rather than
     /// "nothing at all is playing on this machine". With `all`, a video opened
     /// after a meeting kept a recording alive for ten extra minutes
-    /// (2026.08.18). Falls back to everything when the call app can't be
-    /// identified: recording too much is a small wrong, recording nothing is
-    /// the wrong that loses the meeting.
+    /// (2026.08.18). An app-scoped recording refuses an
+    /// unidentified target instead of capturing unrelated system audio.
     static func systemAudioScope() -> String {
         string(.systemAudio, in: load())
     }
@@ -741,6 +741,11 @@ enum Config {
     /// defaults, and the few places where a default would do something
     /// nobody asked for ask `settingsUnknown` first.
     private static func load() -> [String: Any]? {
+        let raw = storedSettings()
+        return Home.current.usesMeetFlow ? MeetFlowProfile.resolve(raw ?? [:]) : raw
+    }
+
+    private static func storedSettings() -> [String: Any]? {
         switch file() {
         case .absent:
             return nil
@@ -840,7 +845,7 @@ enum Config {
         return update(changes: [(key, value)])
     }
 
-    private static func update(changes: [(Key, Any?)]) -> Bool {
+    static func update(changes: [(Key, Any?)]) -> Bool {
         let result: WriteResult = updateLock.withLock {
             var json: [String: Any]
             switch file() {

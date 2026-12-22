@@ -39,7 +39,7 @@ final class AboutWindow: NSObject {
         // having to know which it is.
         icon.image = FeatherIcon.image(size: 72, color: nil)
 
-        let name = NSTextField(labelWithString: "amanu")
+        let name = NSTextField(labelWithString: Home.current.usesMeetFlow ? "MeetFlow · based on Amanu" : "amanu")
         name.font = .systemFont(ofSize: 22, weight: .semibold)
 
         let version = NSTextField(labelWithString: Self.versionLine ?? "")

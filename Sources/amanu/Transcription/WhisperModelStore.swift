@@ -40,7 +40,7 @@ struct WhisperModelStore: Sendable {
 
     init(
         directory: URL = Home.current.url
-            .appendingPathComponent("Library/Application Support/amanu/models/whisper", isDirectory: true),
+            .appendingPathComponent("Library/Application Support/MeetFlow/models/whisper", isDirectory: true),
         manifest: Manifest = WhisperModelStore.defaultManifest,
         downloader: @escaping Downloader = { try await ModelDownloader.download(source: $0, partial: $1, progress: $2) }
     ) {
@@ -49,12 +49,24 @@ struct WhisperModelStore: Sendable {
 
     var directory: URL { store.directory }
     var manifest: Manifest { store.manifest }
-    var modelURL: URL { store.modelURL }
+    private var bundled: URL? {
+        guard Home.current.usesMeetFlow, manifest.id == Self.defaultManifest.id else { return nil }
+        return Runtime.appBundle?.url(forResource: manifest.fileName, withExtension: nil, subdirectory: "Models")
+    }
+
+    var modelURL: URL { bundled ?? store.modelURL }
     var partialURL: URL { store.partialURL }
-    var bytesOnDisk: Int { store.bytesOnDisk }
+    var bytesOnDisk: Int {
+        guard let bundled else { return store.bytesOnDisk }
+        return (try? bundled.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+    }
 
     func download(progress: @escaping ProgressHandler = { _ in }) async throws -> URL {
-        try await store.download(progress: progress)
+        if let bundled {
+            try VerifiedModelStore.verify(bundled, against: manifest)
+            return bundled
+        }
+        return try await store.download(progress: progress)
     }
 
     func delete() throws { try store.delete() }

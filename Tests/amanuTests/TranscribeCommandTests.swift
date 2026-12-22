@@ -155,6 +155,31 @@ struct TranscribeCommandTests {
         #expect(await fixture.engine.calls == 1, "lifting the note is not a reason to transcribe again")
     }
 
+    @Test("MeetFlow CLI requires both --summary and opt-in for a local file, including cached imports")
+    func explicitSummaryOptIn() async throws {
+        let model = FakeModel.working("codex-cli")
+        let home = Home.consentFixture(model: model)
+        defer { try? FileManager.default.removeItem(at: home.url) }
+        let fixture = try Self.fixture("meetflow-cli")
+        defer { try? FileManager.default.removeItem(at: fixture.base) }
+        try await Home.$scoped.withValue(home) {
+            try home.writeConfig(["summary": ["enabled": true]])
+            let first = try await fixture.transcriber().transcribe(fixture.source)
+            #expect(SessionState.value(first.session, SessionState.Key.summaryAllowed) as? Bool == false)
+            #expect(model.callCount == 0)
+            try home.writeConfig(["summary": ["enabled": false]])
+            await #expect(throws: FileTranscriber.Refused.self) {
+                try await fixture.transcriber(summary: true).transcribe(fixture.source)
+            }
+            #expect(model.callCount == 0)
+            try home.writeConfig(["summary": ["enabled": true]])
+            let second = try await fixture.transcriber(summary: true).transcribe(fixture.source)
+            #expect(SessionState.value(second.session, SessionState.Key.summaryAllowed) as? Bool == true)
+            #expect(Self.same(first.session, second.session))
+            #expect(model.callCount == 1)
+        }
+    }
+
     @Test("A session the menu imported keeps the fate the menu gave it")
     func aMenuImportIsNotReDecided() async throws {
         let fixture = try Self.fixture("menu")

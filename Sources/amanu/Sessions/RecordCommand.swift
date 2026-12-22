@@ -11,7 +11,7 @@ import Foundation
 struct Record: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "record",
-        abstract: "Start or stop recording in the running amanu."
+        abstract: "Start or stop recording in the running MeetFlow app."
     )
 
     @Argument(help: "start, stop, or toggle.")
@@ -21,8 +21,7 @@ struct Record: ParsableCommand {
         let answered = MainActor.assumeIsolated { RecordRequest.askRunningApp(action) }
         guard answered else {
             throw CleanExit.message(
-                "amanu isn't running. Start it from the Dock, or `launchctl kickstart "
-                    + "gui/$(id -u)/me.samat.amanu`.")
+                "Open MeetFlow.app first, then retry.")
         }
     }
 }
@@ -36,8 +35,8 @@ enum RecordRequest {
         case toggle
     }
 
-    private static let request = Notification.Name("me.samat.amanu.record")
-    private static let acknowledged = Notification.Name("me.samat.amanu.record-ack")
+    private static let request = Notification.Name("local.meetflow.mac.record")
+    private static let acknowledged = Notification.Name("local.meetflow.mac.record-ack")
 
     @MainActor
     private final class Reply {

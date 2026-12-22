@@ -34,6 +34,7 @@ import Foundation
 struct Home: Sendable {
     /// What stands for `~`.
     let url: URL
+    let usesMeetFlow: Bool
     /// The environment API keys are read from, or nil for the live process
     /// environment.
     let environment: [String: String]?
@@ -47,11 +48,13 @@ struct Home: Sendable {
 
     init(
         url: URL,
+        usesMeetFlow: Bool = false,
         environment: [String: String]?,
         discoversTools: Bool,
         languageModels: (@Sendable (_ preference: String) -> [LLMBackend])?
     ) {
         self.url = url
+        self.usesMeetFlow = usesMeetFlow
         self.environment = environment
         self.discoversTools = discoversTools
         self.languageModels = languageModels
@@ -72,7 +75,10 @@ struct Home: Sendable {
     /// The person's own home, exactly as amanu always read it.
     static var person: Home {
         Home(
-            url: FileManager.default.homeDirectoryForCurrentUser,
+            url: ProcessInfo.processInfo.environment["MEETFLOW_DATA_HOME"]
+                .flatMap { $0.hasPrefix("/") ? URL(fileURLWithPath: $0, isDirectory: true) : nil }
+                ?? FileManager.default.homeDirectoryForCurrentUser,
+            usesMeetFlow: true,
             environment: nil,
             discoversTools: true,
             languageModels: nil)
@@ -113,7 +119,7 @@ struct Home: Sendable {
     }
 
     var configDirectory: URL {
-        url.appendingPathComponent(".config/amanu", isDirectory: true)
+        url.appendingPathComponent(usesMeetFlow ? ".config/meetflow" : ".config/amanu", isDirectory: true)
     }
 
     var configFile: URL { configDirectory.appendingPathComponent("config.json") }
@@ -129,13 +135,13 @@ struct Home: Sendable {
         ["token", "api_key"].map { url.appendingPathComponent(".config/\(service)/\($0)") }
     }
 
-    var defaultRecordings: URL { url.appendingPathComponent("Recordings", isDirectory: true) }
+    var defaultRecordings: URL { url.appendingPathComponent(usesMeetFlow ? "Recordings/MeetFlow" : "Recordings", isDirectory: true) }
 
     /// Where `amanu transcribe` caches standalone files by hash so repeated runs
     /// (for example exporting `.srt` after `.txt`) reuse the transcript without
     /// cluttering the user's meetings list in `~/Recordings`.
     var cliTranscriptions: URL {
-        url.appendingPathComponent("Library/Application Support/amanu/cli-transcriptions", isDirectory: true)
+        url.appendingPathComponent("Library/Application Support/MeetFlow/cli-transcriptions", isDirectory: true)
     }
 
     /// A path as a person writes it, with `~` meaning this home.
