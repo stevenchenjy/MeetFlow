@@ -74,6 +74,9 @@ enum Summarizer {
                 try Data((text + "\n").utf8).write(
                     to: dir.appendingPathComponent("summary.md"), options: .atomic
                 )
+                // Keep the approved images available for retries until the
+                // finished note is safely on disk. They are not a replay.
+                if Home.current.usesMeetFlow { MeetingScenes.remove(in: dir) }
                 log("summary written by \(backend.name)")
                 SessionState.update(dir, with: [
                     SessionState.Key.summaryStatus: nil,
@@ -181,20 +184,25 @@ enum Summarizer {
         dir: URL
     ) async throws -> String {
         let system = systemPrompt(language: settings.language)
-        func request(_ prompt: String) async throws -> String {
+        func request(_ prompt: String, final: Bool = false) async throws -> String {
             try Task.checkCancellation()
             // The user may turn off cloud summaries while a long meeting is
             // being processed. Stop before sending the next part or merge.
             if Home.current.usesMeetFlow, !PostProcessor.Policy.configured(for: dir).summary {
                 throw CancellationError()
             }
-            return try await backend.call(system, prompt)
+            // Every partial pass stays text-only. A concurrent meeting has
+            // its own task-local directory, even when it uses the same CLI.
+            let withScenes = final && Home.current.usesMeetFlow && backend.name == "codex-cli"
+            return try await LLMBackend.$finalRecapDirectory.withValue(withScenes ? dir : nil) {
+                try await backend.call(system, prompt)
+            }
         }
         let limit = min(maxCharsPerCall, backend.promptLimit ?? maxCharsPerCall)
         let chunks = split(segments, limit: limit)
         if chunks.count == 1 {
             return try await request(singlePassPrompt(
-                body: chunks[0], header: header, template: settings.template))
+                body: chunks[0], header: header, template: settings.template), final: true)
         }
 
         var notes: [String] = []
@@ -212,7 +220,7 @@ enum Summarizer {
         let merged = notes.joined(separator: "\n\n---\n\n")
         return try await request(singlePassPrompt(
             body: merged, header: header,
-            template: "\(mergeInstructions)\n\(settings.template)"))
+            template: "\(mergeInstructions)\n\(settings.template)"), final: true)
     }
 
     static func singlePassPrompt(body: String, header: String, template: String) -> String {

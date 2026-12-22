@@ -18,6 +18,8 @@ final class StatusWindow {
     var onToggleAutoRecord: (() -> Void)?
     var onToggleLive: ((Bool) -> Void)?
     var onShowSettings: (() -> Void)?
+    var onScreenContext: (() -> Void)?
+    var onDiscardScenes: (() -> Void)?
     var onOpenFolder: (() -> Void)?
     var onShowRecordings: (() -> Void)?
     var onChooseImport: (() -> Void)?
@@ -36,6 +38,12 @@ final class StatusWindow {
     private var idleAction = "Record now"
     private var isCapturing = false
     private var notesStatus = ""
+    private let screenRow = NSStackView()
+    private let screenAction = NSButton(title: "Add screen context…", target: nil, action: nil)
+    private let removeScenes = NSButton(title: "Remove", target: nil, action: nil)
+    private let screenLabel = NSTextField(labelWithString: "")
+    private var screenPrompt: NSAlert?
+    private var screenAvailable = false
     private let outputDetail = NSTextField(wrappingLabelWithString: "")
     private let activeSource = NSTextField(labelWithString: "Selected meeting app")
     private let sourcePicker = NSPopUpButton(frame: .zero, pullsDown: false)
@@ -303,7 +311,20 @@ final class StatusWindow {
             files.distribution = .fillEqually
             files.spacing = 7
             footer = files
-            let now: [NSView] = [header, configProblemLabel] + sourceRows + [audioMeters, buttons, liveSection]
+            screenAction.identifier = NSUserInterfaceItemIdentifier("screen-context")
+            screenAction.target = self
+            screenAction.action = #selector(screenClicked)
+            removeScenes.target = self
+            removeScenes.action = #selector(discardClicked)
+            removeScenes.toolTip = "Stop sampling and discard all scenes from this meeting"
+            screenLabel.font = .systemFont(ofSize: 12, weight: .medium)
+            screenLabel.lineBreakMode = .byTruncatingTail
+            screenLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            screenRow.orientation = .horizontal
+            screenRow.spacing = 6
+            screenRow.setViews([screenLabel, screenAction, removeScenes], in: .leading)
+            screenRow.isHidden = true
+            let now: [NSView] = [header, configProblemLabel] + sourceRows + [audioMeters, buttons, screenRow, liveSection]
             let later: [NSView] = [decisionLabel] + summaryRows + [transcriptionLabel, importStatus, files]
             rows.setViews(now + later, in: .top)
         } else {
@@ -361,7 +382,7 @@ final class StatusWindow {
 
         let fullWidth: [NSView]
         if let footer {
-            fullWidth = [header, footer] + sourceRows + summaryRows
+            fullWidth = [header, footer, screenRow] + sourceRows + summaryRows
         } else {
             fullWidth = [importButton, openFolder, manage]
         }
@@ -482,6 +503,55 @@ final class StatusWindow {
         growToFitContent()
     }
 
+    func updateScreen(_ status: MeetingScreen.Status?) {
+        guard usesMeetFlow else { return }
+        screenAvailable = status != nil
+        screenRow.isHidden = !isCapturing || !screenAvailable
+        defer { growToFitContent() }
+        guard let status else { cancelScreenPrompt(); return }
+        let count = status.count == 1 ? "1 scene" : "\(status.count) scenes"
+        removeScenes.isHidden = status.count == 0
+        screenLabel.textColor = .secondaryLabelColor
+        switch status.mode {
+        case .ready:
+            screenAction.title = status.count == 0 ? "Add screen context…" : "Add more…"
+            screenLabel.stringValue = status.count == 0 ? "" : "\(count) for Codex"
+        case .choosing:
+            screenAction.title = "Cancel"
+            screenLabel.stringValue = "Choose a meeting window"
+        case .streaming:
+            screenAction.title = "Finish"
+            screenLabel.stringValue = "Screen on · \(count)"
+            screenLabel.textColor = .systemBlue
+        case .failed:
+            screenAction.title = "Retry…"
+            screenLabel.stringValue = "Window unavailable · \(count)"
+            screenLabel.textColor = .systemOrange
+        }
+        screenLabel.isHidden = screenLabel.stringValue.isEmpty
+    }
+
+    func confirmScreen(_ choose: @escaping @MainActor () -> Void) {
+        guard panel.attachedSheet == nil else { return }
+        let alert = NSAlert()
+        screenPrompt = alert
+        alert.messageText = "Include scenes in this Codex recap?"
+        alert.informativeText = "Choose one meeting window with everyone’s consent. Anything visible there, including other tabs you switch to, can appear in the recap.\n\nMeetFlow sends up to six still images and their text to OpenAI with the transcript. It keeps them locally until notes succeed. No video is saved.\n\nFinish keeps the scenes. Remove discards them before the call ends."
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Choose window…")
+        alert.beginSheetModal(for: panel) { [weak self, weak alert] result in
+            guard let self, let alert, self.screenPrompt === alert else { return }
+            self.screenPrompt = nil
+            if result == .alertSecondButtonReturn { choose() }
+        }
+    }
+
+    func cancelScreenPrompt() {
+        guard let alert = screenPrompt else { return }
+        screenPrompt = nil
+        if panel.attachedSheet === alert.window { panel.endSheet(alert.window) }
+    }
+
     func finishImport(_ result: MediaImportCoordinator.Result) {
         importStatus.finish(result)
         growToFitContent()
@@ -538,6 +608,8 @@ final class StatusWindow {
             pauseButton.isHidden = !recording
             toggleButton.bezelColor = recording ? .systemRed : .controlAccentColor
             isCapturing = recording
+            screenRow.isHidden = !recording || !screenAvailable
+            screenAction.isEnabled = state == .recording
             liveCheckbox.title = "Live transcript"
             liveCheckbox.isHidden = !recording
             liveSection.isHidden = !Platform.supportsLocalModels || (!recording && liveReveal.isHidden)
@@ -765,6 +837,8 @@ final class StatusWindow {
 
     @objc private func toggleClicked() { onToggle?() }
     @objc private func settingsClicked() { onShowSettings?() }
+    @objc private func screenClicked() { onScreenContext?() }
+    @objc private func discardClicked() { onDiscardScenes?() }
     @objc private func sourceChanged() {
         showRecordingHint(nil)
         updateSourceHelp()

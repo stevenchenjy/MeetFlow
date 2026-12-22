@@ -9,6 +9,18 @@ MeetFlow uses the same setup every day. Whisper detects the spoken language on t
 3. Press **Record now**. Approve system audio if macOS asks. Look for the red timer and check that **Other side** moves when someone speaks. If Detect call cannot verify the Meet room, you may also see a **Record Chrome** confirmation.
 4. Press **Stop recording** when you leave. Open **Recordings** to see your transcript and notes. The source choice applies to this window’s manual starts only.
 
+## Add the slides to your recap
+
+Start a recording with English Codex notes enabled. When someone starts presenting, click **Add screen context…** and read the sharing prompt. With permission, click **Choose window…** and select the meeting window that actually shows the slides. Keep it on that tab. A floating speaker thumbnail may not contain the presentation.
+
+- **Screen on** means sampling is active. The counter shows the number of stills selected so far. It can stay at zero until a slide is stable and has readable text.
+- **Finish** stops sampling and keeps the scenes for this recap. **Remove** stops sampling and clears all scenes from this meeting. You can do this until you stop recording.
+- Pausing stops sampling and keeps previous scenes. After resuming, select the window again if needed. Ending the recording stops sampling automatically.
+
+MeetFlow checks the selected window about every three seconds. It looks for stable content and prefers distinct slides with text and numbers. It can miss short changes, diagrams with little text and presentations with many faces. The first text recognition pass can take longer while macOS loads its model. No full video is saved. Imported videos still use audio only.
+
+Up to six still images, the text read on this Mac and timestamps go to OpenAI through Codex with the final recap request. A still can include participant names, faces or anything else shown in that window. Keep private information out of view. The recap uses references like **[Screen 00:12:30]** for useful on-screen details. Check the transcript for decisions. The local images are removed after notes succeed. If processing fails, they remain in the meeting folder in `.meetflow-scenes.json` for retries. Deleting that file prevents future image submissions. It cannot recall a request already sent.
+
 ## One-time setup
 
 Click **Setup** (⌘,). The two switches are independent.

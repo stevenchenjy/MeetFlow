@@ -124,7 +124,7 @@ final class RecordingSession {
     /// A meeting never gains other applications after it has started.
     private let tapFamilies: [String]
     /// Captured before audio starts, never upgraded by a later settings change.
-    private var summaryAllowed: Bool?
+    private(set) var summaryAllowed: Bool?
     /// Run synchronously on the main actor so the owner can release the
     /// activity, close the tracks and queue the partial session exactly once.
     var onSystemAudioLost: (@MainActor () -> Void)?

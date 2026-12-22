@@ -256,6 +256,7 @@ final class AppController {
     private var pendingRoot: URL?
     private let menuBar = MenuBarController(visible: Config.menuBarIcon())
     private let window = StatusWindow()
+    private var screen: MeetingScreen?
     /// Built on first use. It is thirty-odd controls, and amanu spends nearly
     /// all of its life recording rather than being configured.
     private lazy var settings: SettingsWindow = {
@@ -404,6 +405,8 @@ final class AppController {
 
         window.onToggle = { [weak self] in self?.mainAction() }
         window.onShowSettings = { [weak self] in self?.showSettings() }
+        window.onScreenContext = { [weak self] in self?.toggleScreen() }
+        window.onDiscardScenes = { [weak self] in self?.screen?.finish(discard: true) }
         window.onTogglePause = { [weak self] in self?.togglePause() }
         window.onToggleAutoRecord = { [weak self] in self?.toggleAutoRecord() }
         window.onToggleLive = { [weak self] enabled in self?.toggleLive(enabled) }
@@ -761,11 +764,27 @@ final class AppController {
         }
     }
 
+    private func toggleScreen() {
+        guard let screen, let session, !session.isPaused else { return }
+        if screen.status.mode == .streaming || screen.status.mode == .choosing {
+            screen.finish()
+            return
+        }
+        window.confirmScreen { [weak self, weak screen, weak session] in
+            guard let self, let screen, let session, self.session === session, self.screen === screen,
+                  !session.isPaused, session.summaryAllowed == true,
+                  PostProcessor.Policy.summaryOptIn == true else { return }
+            screen.choose()
+        }
+    }
+
     private func togglePause() {
         guard let session else { return }
         if session.isPaused {
             session.resume()
         } else {
+            window.cancelScreenPrompt()
+            screen?.finish()
             session.pause()
         }
         tick()
@@ -878,6 +897,12 @@ final class AppController {
             try newSession.start()
             cancelManualCheck()
             session = newSession
+            if newSession.summaryAllowed == true && Home.current.usesMeetFlow {
+                let context = MeetingScreen(started: newSession.startedAt)
+                context.changed = { [weak self] in self?.window.updateScreen($0) }
+                screen = context
+                window.updateScreen(context.status)
+            }
             window.setActiveSource(context.appFamilies.first, automatic: trigger != .manual)
             let checked = SetupPermissions.rememberedSystemAudio(heardAt: SetupState.systemAudioHeardAt()) == .heard
             window.showRecordingHint(checked ? nil : "System audio is untested. Check the Other side meter when someone speaks. Use Play test tone in Setup after the call.")
@@ -953,6 +978,9 @@ final class AppController {
             self.recordingActivity = nil
         }
         guard let session else { return }
+        let scenes = screen?.takeScenes() ?? []
+        screen = nil
+        window.updateScreen(nil)
         session.installLiveAudioSinks(mic: nil, system: nil)
         let finished = session.stop(reason: reason)
         let duration = Date().timeIntervalSince(session.startedAt)
@@ -989,6 +1017,10 @@ final class AppController {
         }
 
         let dir = session.dir
+        if finished && !scenes.isEmpty {
+            do { try MeetingScenes.save(scenes, in: dir) }
+            catch { window.showRecordingHint("Couldn’t include the screen images. Your audio was saved.") }
+        }
         // A folder whose meta.json could not be written is not a session yet:
         // queued, it failed at once for want of one and put a "transcription
         // failed" banner over a recording that had not failed at all. Its
@@ -1175,6 +1207,11 @@ final class AppController {
         menuBar.updateAutoRecord(enabled: autoRecord.enabled, decision: decision)
         window.updateAutoRecord(enabled: autoRecord.enabled, decision: decision)
         guard let session else { return }
+        if screen != nil && PostProcessor.Policy.summaryOptIn != true {
+            screen?.finish(discard: true)
+            screen = nil
+            window.updateScreen(nil)
+        }
         present(
             session.isPaused ? .paused : .recording,
             elapsed: Self.format(Date().timeIntervalSince(session.startedAt))
