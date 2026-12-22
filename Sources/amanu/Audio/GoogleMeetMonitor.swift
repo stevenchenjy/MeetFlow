@@ -59,7 +59,7 @@ enum GoogleMeetMonitor {
     }
 
     static func status() -> Status {
-        guard AXIsProcessTrusted() else {
+        guard MeetAccessibility.check() else {
             invalidate()
             return .needsAccessibility
         }

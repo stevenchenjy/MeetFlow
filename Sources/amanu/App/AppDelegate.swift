@@ -25,10 +25,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// recording, which is the right answer for a delegate nobody wired up.
     var quitGate = QuitGate()
 
+    var onActivation: (@MainActor () -> Void)?
     private var becameActiveAt = Date.distantPast
 
     func applicationDidBecomeActive(_ notification: Notification) {
         becameActiveAt = Date()
+        MainActor.assumeIsolated { onActivation?() }
     }
 
     /// Clicking the Dock icon of an app that's already in front should put the

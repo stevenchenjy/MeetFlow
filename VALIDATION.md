@@ -1,4 +1,4 @@
-# MeetFlow 0.1.0 verification
+# MeetFlow 0.1.2 verification
 
 This local build was exercised on an Apple M2 Mac with 8 GB of memory. All spoken examples were synthesized using macOS voices. No private recordings, existing meeting files, or live calls were used.
 
@@ -7,15 +7,17 @@ This local build was exercised on an Apple M2 Mac with 8 GB of memory. All spoke
 | Check | Observed result |
 | --- | --- |
 | Release build | Native arm64 executable on macOS 27.3. The compiled release was repackaged with a SHA-256 verified 574,041,195-byte Whisper model. |
-| Swift test suite | 950 tests passed in 123 suites, including simulated call detection, source loss, manual stop, overlapping applications, app-only capture, configuration and per-session consent. |
+| Swift test suite | 959 tests passed in 126 suites, including simulated call detection, source loss, manual stop, overlapping applications, app-only capture, configuration and per-session consent. |
+| Manual recording | A simulated call started both tracks without browser Accessibility when Chrome was selected. A missing Chrome source did not trigger a system-wide fallback. Inline errors survived the next idle update. |
+| Setup | Tests verify the setup draft leaves preferences unchanged until Save, preserves the saved app list, and fits the initial window. |
 | Fresh data folder | The packaged executable reported the five expected targets, app-only capture, bundled Whisper, English notes, a 3-second start delay and a 15-second stop delay. Calendar, auto-recording and notes were off. |
 | Local audio import | Whisper on Apple Metal detected English and produced seven segments. New session folders were owner-only (0700) and files were 0600. The optional Core ML encoder was absent, and Whisper used the Metal backend successfully. |
-| Codex notes | ChatGPT authentication passed with Codex CLI 0.144.1. On the synthetic product review, the output distinguished the failed test at 00:04 from the final 10% decision at 00:06, captured Alex’s Thursday afternoon deadline at 00:10 and left the full-release date open. |
+| Codex notes (0.1.0 baseline) | ChatGPT authentication passed with Codex CLI 0.144.1. On the synthetic product review, the output distinguished the failed test at 00:04 from the final 10% decision at 00:06, captured Alex’s Thursday afternoon deadline at 00:10 and left the full-release date open. |
 | Two synthetic tracks | Separate recordings from macOS voices Samantha and Daniel were processed as mic and system inputs. The app attributed the budget to “me” and the follow-up to “them”. A decoded 14.98-second stereo archive had much stronger left-channel energy in the opening four seconds and right-channel energy during seconds 7–11. The offline session had no notes. |
 | Timing limit | Whisper assigned the brief remote “Thank you” to the start of a segment containing seven seconds of leading silence. Its following sentence was timed correctly. Use timestamps to navigate and check the audio when the exact moment matters. |
 | Packaging | The local ad-hoc signature passed deep verification. The staged app and a fresh extraction of the ZIP also passed strict deep verification. The synced Documents folder adds FinderInfo to the top-level app directory, which prevents strict verification there. The app ran directly in that folder. |
 
-The supplied archive is **MeetFlow-mac-arm64.zip**. Its SHA-256 digest is `aa2c6fc83f81a27c67502ede41bc425c88591bbb65d5a4ac7e3151cd26fa4670`. The app has no Apple notarization. Grant access only to the copy you intend to use.
+The supplied archive is **MeetFlow-mac-arm64.zip**. Its SHA-256 digest is `82f9dc4ff6e1317c7bbc3ea226afde98e91a1cdbaac35cea4dac8727fe1aacb3`. The app has no Apple notarization. Grant access only to the copy you intend to use.
 
 ## Reproduce the checks
 
@@ -38,7 +40,8 @@ Test one client at a time with a consenting partner or a second device. Use head
 | Zoom | Join, talk, mute, unmute, leave | Open preferences or test audio |
 | Lark | Call, speak for 90 seconds, hang up | Record a voice message |
 | Tencent Meeting and VooV | Test both clients independently | Open the lobby, then cancel |
-| Google Meet | Grant Accessibility, use a visible Chrome window and leave | Use a pre-join screen and a non-Meet microphone tab |
+| Google Meet, automatic | Grant Accessibility, use a visible Chrome window and leave | Use a pre-join screen and a non-Meet microphone tab |
+| Google Meet, manual | Select Google Meet / Chrome in a floating call, record, check both meters and stop manually | Close Chrome and verify a clear error with no recording |
 
 In each call, say one phrase on each side, agree on an owner and deadline, and confirm the start and end time. Check the two stereo channels and compare timestamps and any notes with the recording. Repeat with a muted join and a headset switch. Pause and manually stop a call. Confirm a second call starts a new session. Keep automatic capture disabled for clients that start unexpectedly or lose a track.
 

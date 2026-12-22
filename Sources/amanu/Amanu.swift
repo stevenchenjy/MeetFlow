@@ -158,6 +158,7 @@ struct Run: ParsableCommand {
         // meeting should be interrupted at all.
         delegate.quitGate = QuitGate(
             recordingElapsed: { MainActor.assumeIsolated { controller.recordingElapsed } })
+        delegate.onActivation = { [weak controller] in controller?.refreshAccess() }
         delegate.onShowSettings = { MainActor.assumeIsolated { controller.showSettings() } }
         delegate.onShowSetup = { MainActor.assumeIsolated { controller.showSetup() } }
         delegate.onImport = { MainActor.assumeIsolated { controller.chooseMediaToImport() } }
@@ -271,6 +272,9 @@ final class AppController {
         workflow.isRecording = { [weak self] in self?.isRecording == true }
         workflow.finished = { [weak self] in
             self?.startAutomaticFeatures(requestCalendarAccess: false)
+            self?.window.refreshManualSources()
+            self?.window.showRecordingHint(nil)
+            if Config.showWindowAtLaunch(), self?.window.isVisible == false { self?.window.show() }
             self?.offerSetup()
             self?.autoRecord.reloadSettings()
             self?.showAutoRecord()
@@ -398,7 +402,8 @@ final class AppController {
         menuBar.update(state: .idle, elapsed: nil)
         menuBar.updatesAvailable(updates.isAvailable)
 
-        window.onToggle = { [weak self] in self?.toggle() }
+        window.onToggle = { [weak self] in self?.mainAction() }
+        window.onShowSettings = { [weak self] in self?.showSettings() }
         window.onTogglePause = { [weak self] in self?.togglePause() }
         window.onToggleAutoRecord = { [weak self] in self?.toggleAutoRecord() }
         window.onToggleLive = { [weak self] enabled in self?.toggleLive(enabled) }
@@ -452,6 +457,7 @@ final class AppController {
             apply: { [weak self] change in self?.take(change) },
             always: { [weak self] in
                 self?.showConfigProblems()
+                self?.window.refreshManualSources()
                 // auto_record.enabled is written by Settings, the setup form,
                 // the menu and the status window alike, and obeyed from here.
                 self?.autoRecord.reloadSettings()
@@ -673,42 +679,85 @@ final class AppController {
         }
     }
 
-    private func toggle() {
-        if pendingManualMeet != nil {
-            cancelManualCheck()
-        } else if session == nil {
-            let settings = Config.autoRecord()
-            let mic = MicActivityMonitor.check(callApps: settings.callApps, ignoring: settings.ignoreApps)
-            if mic.families.isEmpty && mic.meetStatus == .unverified {
-                // In manual mode the first click may be the first AX scan.
-                // Retry only the intended browser and only while this request lives.
-                pendingManualMeet = Task { [weak self] in
-                    do { try await Task.sleep(for: .milliseconds(850)) } catch { return }
-                    guard let self, !Task.isCancelled else { return }
-                    pendingManualMeet = nil
-                    guard session == nil else { return }
-                    let settings = Config.autoRecord()
-                    let verified = MicActivityMonitor.check(callApps: settings.callApps, ignoring: settings.ignoreApps)
-                    guard verified.families == [GoogleMeetMonitor.bundleID] else {
-                        notifyUser(title: "MeetFlow · Recording did not start",
-                                   body: "Keep Meet visible in its own Chrome window and retry with one active call.",
-                                   replacing: Self.startFailedBanner)
-                        return
-                    }
-                    startManual(verified)
+    func refreshAccess() {
+        if session == nil { window.refreshAccess() }
+    }
+
+    /// Allowing the microphone and starting a session are separate clicks.
+    private func mainAction() {
+        if session == nil && pendingManualMeet == nil {
+            switch SetupPermissions.microphone() {
+            case .notAsked:
+                Task { [weak self] in
+                    _ = await SetupPermissions.requestMicrophone()
+                    self?.refreshAccess()
                 }
                 return
-            }
-            if mic.families.isEmpty && mic.meetStatus == .needsAccessibility {
-                notifyUser(title: "MeetFlow · Recording did not start",
-                           body: "Enable Accessibility for MeetFlow to recognize Google Meet in Chrome.",
-                           replacing: Self.startFailedBanner)
+            case .denied, .unknown:
+                SetupPermissions.openSettings(.microphone)
                 return
+            case .granted: break
             }
-            startManual(mic)
-        } else {
+        }
+        toggle(fromWindow: true, selected: window.manualSource)
+    }
+
+    private func toggle(fromWindow: Bool = false, selected: String? = nil) {
+        if pendingManualMeet != nil {
+            cancelManualCheck()
+            window.showRecordingHint("Start cancelled.")
+        } else if session != nil {
             autoRecord.noteManualStop()
             stopSession(reason: "manual")
+        } else {
+            beginManual(fromWindow: fromWindow, selected: selected)
+        }
+    }
+
+    private func beginManual(fromWindow: Bool, selected: String?, retry: Bool = false) {
+        guard session == nil, pendingManualMeet == nil else { return }
+        guard Config.unreadableReason == nil else {
+            window.showRecordingHint("Recording stopped before capture. Check config.json and try again.")
+            return
+        }
+        window.refreshAccess()
+        guard SetupPermissions.microphone() == .granted else {
+            window.showRecordingHint("Allow microphone access in Setup, then press Record now.")
+            if fromWindow { showSettings() }
+            return
+        }
+        let settings = Config.autoRecord()
+        let plan = ManualRecording.plan(selected: selected, allowed: settings.callApps, retry: retry) {
+            MicActivityMonitor.check(callApps: settings.callApps, ignoring: settings.ignoreApps)
+        }
+        switch plan {
+        case .start(let family, let name):
+            let context = MeetingContext(meeting: calendar?.bestMatch(for: Date()), app: name, appFamilies: [family])
+            if startSession(trigger: .manual, context: context) { autoRecord.noteManualStart() }
+        case .verifyChrome:
+            window.showRecordingHint("Checking Google Meet…")
+            pendingManualMeet = Task { [weak self] in
+                do { try await Task.sleep(for: .milliseconds(850)) } catch { return }
+                guard let self, !Task.isCancelled else { return }
+                self.pendingManualMeet = nil
+                guard !fromWindow || self.window.manualSource == nil else {
+                    self.window.showRecordingHint("Source changed. Press Record now to use it.")
+                    return
+                }
+                self.beginManual(fromWindow: fromWindow, selected: nil, retry: true)
+            }
+        case .confirmChrome:
+            window.showRecordingHint("Meet could not be verified. Choose Google Meet / Chrome to record manually.")
+            if fromWindow {
+                window.offerManualChrome { [weak self] in
+                    self?.beginManual(fromWindow: true, selected: GoogleMeetMonitor.bundleID)
+                }
+            } else {
+                showWindow()
+            }
+        case .blocked(let text):
+            window.showRecordingHint(text)
+            if !fromWindow { showWindow() }
         }
     }
 
@@ -727,7 +776,9 @@ final class AppController {
     /// survives a relaunch and Settings shows the same thing.
     private func toggleAutoRecord() {
         if Home.current.usesMeetFlow, !autoRecord.enabled {
-            showSettings()
+            showAutoRecord()
+            NSApp.activate(ignoringOtherApps: true)
+            workflowWindow.show(requestAutomatic: true)
             return
         }
         autoRecord.setEnabled(!autoRecord.enabled)
@@ -803,17 +854,6 @@ final class AppController {
         }
     }
 
-    /// What we can tell about a meeting being started by hand: whichever call
-    /// app is already holding the microphone, plus the calendar's view of now.
-    private func startManual(_ mic: MicActivityMonitor.Result) {
-        let context = MeetingContext(
-            meeting: calendar?.bestMatch(for: Date()),
-            app: mic.names.first,
-            appFamilies: mic.families
-        )
-        if startSession(trigger: .manual, context: context) { autoRecord.noteManualStart() }
-    }
-
     private func cancelManualCheck() {
         pendingManualMeet?.cancel()
         pendingManualMeet = nil
@@ -829,6 +869,7 @@ final class AppController {
             newSession.onSystemAudioLost = { [weak self, weak newSession] in
                 guard let self, let newSession, self.session === newSession else { return }
                 self.stopSession(reason: "audio-source-lost")
+                self.window.showRecordingHint("Recording stopped because the call audio was lost. Check the saved recording.")
                 notifyUser(
                     title: "MeetFlow · Recording stopped",
                     body: "The call audio source was lost. Review the saved audio.",
@@ -837,6 +878,9 @@ final class AppController {
             try newSession.start()
             cancelManualCheck()
             session = newSession
+            window.setActiveSource(context.appFamilies.first, automatic: trigger != .manual)
+            let checked = SetupPermissions.rememberedSystemAudio(heardAt: SetupState.systemAudioHeardAt()) == .heard
+            window.showRecordingHint(checked ? nil : "System audio is untested. Check the Other side meter when someone speaks. Use Play test tone in Setup after the call.")
             FileHandle.standardError.write(Data(
                 "● recording (\(trigger.rawValue)) → \(newSession.dir.path)\n".utf8
             ))
@@ -856,6 +900,8 @@ final class AppController {
                 .reason: .text(Analytics.reason(for: error).rawValue),
             ])
             FileHandle.standardError.write(Data("recording start failed: \(error)\n".utf8))
+            window.showRecordingHint(ManualRecording.message(for: error, app: context.app))
+            if trigger == .manual && !window.isVisible { showWindow() }
             // One banner, replaced by each repeat rather than stacked under
             // it: an auto-start retrying against the same refusal has nothing
             // new to say the second time.
@@ -914,6 +960,7 @@ final class AppController {
             "○ stopped (\(reason)) · \(Self.format(duration)) · \(session.dir.path)\n".utf8
         ))
         self.session = nil
+        window.showRecordingHint(nil)
         present(.idle, elapsed: nil)
         adoptPendingRoot()
         // If Sparkle was told to wait for this recording, it has waited.

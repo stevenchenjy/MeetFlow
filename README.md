@@ -4,17 +4,21 @@ A local menu-bar app that detects calls, records your microphone and the meeting
 
 **[Set up the workflow](WORKFLOW.md)** · **[Check the validation results](VALIDATION.md)** · **[Review the defaults](Sources/amanu/MeetFlow/MeetFlowProfile.swift)**
 
+## Google Meet in a floating window
+
+If prompted, click **Allow microphone** and approve the macOS request. Choose **Google Meet / Chrome** under **Audio source** in the main window and press **Record now**. Confirm the red timer, then stop manually when you leave. This path can record a floating call without browser Accessibility. The recorder can pick up all audible Chrome tabs, so silence other playback first.
+
 ## First use
 
 Open the supplied **MeetFlow.app** in Finder. Choose its permanent location before granting permissions. A second copy is packaged in **MeetFlow-mac-arm64.zip**. For a clean installation outside a synced Documents folder, extract that ZIP in a local folder and place the app in Applications. Use just one copy. This build includes Whisper. A separate install of Amanu or Python is unnecessary to run it.
 
-1. Open **Settings** (⌘,), select your clients, grant microphone access and run **Play test tone**. Pause other playback during this short, system-wide test. For Google Meet in Chrome, enable Accessibility and keep the call visible in its own window.
-2. Get meeting participants’ consent, then enable **Start and stop recording automatically**. Optionally select **Open at login**. You can also record a recognized call manually.
-3. For automatic English notes, check that `codex login status` says `Logged in using ChatGPT`. Enable **Generate notes with Codex**, select **English**, then click **Save workflow**. Leave notes off for local-only transcription.
+1. Click **Setup** (⌘,), grant microphone access and run **Play test tone**. Pause other playback during this short, system-wide test. For automatic Google Meet detection in Chrome, enable Accessibility and keep the call visible in its own window.
+2. Get meeting participants’ consent, then enable **Record meetings automatically**. Optionally select **Open at login**. For a manual start, choose a client in Audio source or use Detect call.
+3. For automatic English notes, check that `codex login status` says `Logged in using ChatGPT`. Enable **Generate English notes with Codex**, then click **Save**. Leave notes off for local-only transcription.
 
 The two switches start off. The app does not notify other participants. Run a short, consented test with headphones in each client before using it for an important meeting.
 
-| Client | Evidence required to start | Practical limit |
+| Client | Evidence for automatic start | Practical limit |
 | --- | --- | --- |
 | Zoom desktop | A matching Zoom process using the mic | An audio test can resemble a meeting |
 | Lark desktop | Lark or a matching helper using the mic | Voice messages can resemble calls |

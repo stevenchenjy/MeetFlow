@@ -17,6 +17,7 @@ final class StatusWindow {
     var onTogglePause: (() -> Void)?
     var onToggleAutoRecord: (() -> Void)?
     var onToggleLive: ((Bool) -> Void)?
+    var onShowSettings: (() -> Void)?
     var onOpenFolder: (() -> Void)?
     var onShowRecordings: (() -> Void)?
     var onChooseImport: (() -> Void)?
@@ -29,6 +30,17 @@ final class StatusWindow {
     private let icon = NSImageView()
     private let audioMeters = RecordingMetersView()
     private let stateLabel = NSTextField(labelWithString: localised("ready", "готов"))
+    private let usesMeetFlow = Home.current.usesMeetFlow
+    private let audioAccess = NSTextField(wrappingLabelWithString: "")
+    private let audioSetup = NSButton(title: "Setup…", target: nil, action: nil)
+    private var idleAction = "Record now"
+    private var isCapturing = false
+    private var notesStatus = ""
+    private let outputDetail = NSTextField(wrappingLabelWithString: "")
+    private let activeSource = NSTextField(labelWithString: "Selected meeting app")
+    private let sourcePicker = NSPopUpButton(frame: .zero, pullsDown: false)
+    private let sourceHelp = NSTextField(wrappingLabelWithString: "")
+    private let recordingHint = NSTextField(wrappingLabelWithString: "")
     private let transcriptionLabel = NSTextField(labelWithString: "")
     /// What is wrong with the config file, when something is — see
     /// `Config.Problem`. Hidden, and so no row at all, the rest of the time.
@@ -60,7 +72,9 @@ final class StatusWindow {
     /// and goes — the transcription line, the line saying why it is not
     /// recording, the live section — so the height it actually needs is
     /// measured; see `fittingHeight`.
-    private static let compactSize = NSSize(width: 320, height: 312)
+    private static var compactSize: NSSize {
+        Home.current.usesMeetFlow ? NSSize(width: 396, height: 250) : NSSize(width: 320, height: 312)
+    }
     private static let expandedHeight: CGFloat = 460
     private var liveTextVisible = false
     private var heightBeforeLive: CGFloat?
@@ -125,6 +139,11 @@ final class StatusWindow {
         liveCheckbox.target = self
         liveCheckbox.action = #selector(liveClicked)
         liveCheckbox.isEnabled = true
+        if usesMeetFlow {
+            liveCheckbox.title = "Show live transcript while recording"
+            liveCheckbox.font = .systemFont(ofSize: 12)
+            liveCheckbox.toolTip = "Live captions use a separate local model. Record now starts the recording."
+        }
         liveStatus.font = .systemFont(ofSize: 11)
         liveStatus.textColor = .secondaryLabelColor
         liveStatus.lineBreakMode = .byTruncatingTail
@@ -196,6 +215,68 @@ final class StatusWindow {
         let header = NSStackView(views: [icon, stateLabel])
         header.orientation = .horizontal
         header.spacing = 6
+        var sourceRows: [NSView] = []
+        var summaryRows: [NSView] = []
+        if usesMeetFlow {
+            stateLabel.font = .systemFont(ofSize: 19, weight: .semibold).tabularFigures
+            header.spacing = 9
+            audioSetup.target = self
+            audioSetup.action = #selector(settingsClicked)
+            audioSetup.bezelStyle = .rounded
+            audioSetup.identifier = NSUserInterfaceItemIdentifier("meeting-settings")
+            header.addArrangedSubview(NSView())
+            header.addArrangedSubview(audioSetup)
+            audioAccess.font = .systemFont(ofSize: 12, weight: .medium)
+            audioAccess.identifier = NSUserInterfaceItemIdentifier("audio-access")
+            audioAccess.preferredMaxLayoutWidth = Self.compactSize.width - 32
+            audioAccess.setContentCompressionResistancePriority(.required, for: .vertical)
+            toggleButton.identifier = NSUserInterfaceItemIdentifier("record-now")
+            toggleButton.controlSize = .large
+            toggleButton.font = .systemFont(ofSize: 14, weight: .semibold)
+            toggleButton.bezelColor = .controlAccentColor
+            pauseButton.controlSize = .large
+            pauseButton.isHidden = true
+            audioMeters.isHidden = true
+            outputDetail.font = .systemFont(ofSize: 12)
+            outputDetail.textColor = .secondaryLabelColor
+            outputDetail.preferredMaxLayoutWidth = Self.compactSize.width - 32
+            outputDetail.setContentCompressionResistancePriority(.required, for: .vertical)
+            outputDetail.identifier = NSUserInterfaceItemIdentifier("after-recording")
+            func divider() -> NSView {
+                let line = NSBox()
+                line.boxType = .separator
+                return line
+            }
+            summaryRows = [outputDetail, divider()]
+            let label = NSTextField(labelWithString: "Audio source")
+            label.font = .systemFont(ofSize: 13, weight: .semibold)
+            sourcePicker.identifier = NSUserInterfaceItemIdentifier("manual-source")
+            sourcePicker.setAccessibilityLabel(label.stringValue)
+            sourcePicker.target = self
+            sourcePicker.action = #selector(sourceChanged)
+            sourcePicker.setContentHuggingPriority(.defaultLow, for: .horizontal)
+            activeSource.isHidden = true
+            activeSource.font = .systemFont(ofSize: 13, weight: .medium)
+            activeSource.textColor = .secondaryLabelColor
+            let sourceRow = NSStackView(views: [label, sourcePicker, activeSource])
+            sourceRow.orientation = .horizontal
+            sourceRow.alignment = .centerY
+            sourceRow.spacing = 10
+            sourceHelp.font = .systemFont(ofSize: 12)
+            sourceHelp.textColor = .secondaryLabelColor
+            sourceHelp.identifier = NSUserInterfaceItemIdentifier("manual-source-help")
+            recordingHint.font = .systemFont(ofSize: 12, weight: .medium)
+            recordingHint.textColor = .labelColor
+            recordingHint.identifier = NSUserInterfaceItemIdentifier("recording-hint")
+            recordingHint.isHidden = true
+            for field in [sourceHelp, recordingHint, decisionLabel] {
+                field.lineBreakMode = .byWordWrapping
+                field.maximumNumberOfLines = 0
+                field.preferredMaxLayoutWidth = Self.compactSize.width - 32
+                field.setContentCompressionResistancePriority(.required, for: .vertical)
+            }
+            sourceRows = [audioAccess, divider(), sourceRow, sourceHelp, recordingHint]
+        }
 
         let buttons = NSStackView(views: [toggleButton, pauseButton])
         buttons.orientation = .horizontal
@@ -203,14 +284,40 @@ final class StatusWindow {
         buttons.spacing = 8
 
         importStatus.onCancel = { [weak self] in self?.onCancelImport?() }
-        rows.setViews([
-            header, audioMeters, configProblemLabel, transcriptionLabel, buttons, autoRecordCheckbox, decisionLabel,
+        let upperRows: [NSView] = [header, audioMeters, configProblemLabel, transcriptionLabel]
+        let lowerRows: [NSView] = [buttons, autoRecordCheckbox, decisionLabel,
             importStatus, importButton, openFolder, manage, liveSection,
-        ], in: .top)
+        ]
+        var footer: NSStackView?
+        if usesMeetFlow {
+            manage.title = "Recordings"
+            importButton.title = "Import audio…"
+            for (button, symbol) in [(manage, "list.bullet"), (importButton, "square.and.arrow.down")] {
+                button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+                button.imagePosition = .imageLeading
+                button.imageScaling = .scaleProportionallyDown
+                button.controlSize = .regular
+            }
+            let files = NSStackView(views: [manage, importButton])
+            files.orientation = .horizontal
+            files.distribution = .fillEqually
+            files.spacing = 7
+            footer = files
+            let now: [NSView] = [header, configProblemLabel] + sourceRows + [audioMeters, buttons, liveSection]
+            let later: [NSView] = [decisionLabel] + summaryRows + [transcriptionLabel, importStatus, files]
+            rows.setViews(now + later, in: .top)
+        } else {
+            rows.setViews(upperRows + lowerRows, in: .top)
+        }
         rows.orientation = .vertical
         rows.alignment = .leading
-        rows.spacing = 8
-        rows.edgeInsets = NSEdgeInsets(top: 14, left: 16, bottom: 14, right: 16)
+        rows.spacing = usesMeetFlow ? 10 : 8
+        rows.edgeInsets = NSEdgeInsets(top: usesMeetFlow ? 16 : 14, left: 16, bottom: usesMeetFlow ? 16 : 14, right: 16)
+        if usesMeetFlow {
+            rows.setCustomSpacing(3, after: header)
+            rows.setCustomSpacing(3, after: sourceRows[2])
+            rows.setCustomSpacing(5, after: buttons)
+        }
         rows.translatesAutoresizingMaskIntoConstraints = false
 
         // The rows live in a plain view rather than being the window's own
@@ -247,22 +354,126 @@ final class StatusWindow {
             configProblemLabel.widthAnchor.constraint(equalTo: rows.widthAnchor, constant: -32),
             decisionLabel.widthAnchor.constraint(equalTo: rows.widthAnchor, constant: -32),
             importStatus.widthAnchor.constraint(equalTo: rows.widthAnchor, constant: -32),
-            importButton.widthAnchor.constraint(equalTo: rows.widthAnchor, constant: -32),
-            openFolder.widthAnchor.constraint(equalTo: rows.widthAnchor, constant: -32),
-            manage.widthAnchor.constraint(equalTo: rows.widthAnchor, constant: -32),
             liveSection.widthAnchor.constraint(equalTo: rows.widthAnchor, constant: -32),
             liveScroll.widthAnchor.constraint(equalTo: liveSection.widthAnchor),
             liveScroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 140),
         ])
 
-        panel.setFrameAutosaveName("amanu.status")
+        let fullWidth: [NSView]
+        if let footer {
+            fullWidth = [header, footer] + sourceRows + summaryRows
+        } else {
+            fullWidth = [importButton, openFolder, manage]
+        }
+        NSLayoutConstraint.activate(fullWidth.map {
+            $0.widthAnchor.constraint(equalTo: rows.widthAnchor, constant: -32)
+        })
+        panel.setFrameAutosaveName(usesMeetFlow ? "meetflow.compact" : "amanu.status")
         if panel.frame.origin == .zero { panel.center() }
+        if usesMeetFlow { liveSection.isHidden = true }
+        refreshManualSources()
         // The autosaved frame remembers whatever height the window last had —
         // including the tall one it takes while a live transcript is running.
         // Idle, it opens compact again; the position is still remembered.
         let compactFrame = panel.frameRect(forContentRect: NSRect(origin: .zero, size: Self.compactSize))
         resize(to: compactFrame.height)
         update(state: .idle, elapsed: nil)
+    }
+
+    /// Applies only to manual starts in this window. Changing this never starts a
+    /// recording or changes the automatic detector's scope.
+    var manualSource: String? { sourcePicker.selectedItem?.representedObject as? String }
+
+    func refreshManualSources() {
+        guard usesMeetFlow else { return }
+        refreshAccess()
+        let summary = Config.summary()
+        notesStatus = summary.enabled
+            ? (summary.language ?? "English") + " Codex notes"
+            : "Local transcript only"
+        showOutput(auto: Config.autoRecord().enabled)
+        let previous = manualSource
+        let enabled = Set(Config.autoRecord().callApps)
+        sourcePicker.removeAllItems()
+        sourcePicker.addItem(withTitle: "Detect call")
+        for (title, family) in MeetFlowProfile.sources where enabled.contains(family) {
+            let name = family == GoogleMeetMonitor.bundleID ? "Google Meet / Chrome" : title
+            sourcePicker.addItem(withTitle: name)
+            sourcePicker.lastItem?.representedObject = family
+            if family == previous { sourcePicker.selectItem(withTitle: name) }
+        }
+        if previous != manualSource { showRecordingHint(nil) }
+        updateSourceHelp()
+    }
+
+    private func showOutput(auto: Bool) {
+        let text = (auto ? "Auto-record on" : "Auto-record off") + "   ·   " + notesStatus
+        if outputDetail.stringValue != text { outputDetail.stringValue = text }
+    }
+
+    func setActiveSource(_ family: String?, automatic: Bool) {
+        guard usesMeetFlow else { return }
+        let app = MeetFlowProfile.sources.first { $0.1 == family }?.0 ?? "Call"
+        let name = family == GoogleMeetMonitor.bundleID ? "Chrome" : app
+        activeSource.stringValue = name + (automatic ? "  ·  Automatic" : "  ·  Stop manually")
+    }
+
+    func refreshAccess() {
+        guard usesMeetFlow else { return }
+        let mic = SetupPermissions.microphone()
+        let granted = mic == .granted
+        idleAction = granted ? "Record now" : (mic == .notAsked ? "Allow microphone" : "Open microphone settings")
+        if !isCapturing { toggleButton.title = idleAction }
+        let heard = SetupPermissions.rememberedSystemAudio(heardAt: SetupState.systemAudioHeardAt()) == .heard
+        if !granted {
+            audioAccess.stringValue = "Allow microphone access first. This won’t start recording."
+        } else if !heard {
+            audioAccess.stringValue = "Microphone ready  ·  Check system audio in Setup."
+        } else {
+            audioAccess.stringValue = "Microphone ready  ·  System sound tested"
+        }
+        audioAccess.textColor = granted && heard ? .secondaryLabelColor : .labelColor
+        growToFitContent()
+    }
+
+    private func updateSourceHelp() {
+        if manualSource == GoogleMeetMonitor.bundleID {
+            sourceHelp.stringValue = "Records your mic and all audible Chrome tabs. Stop recording when you leave."
+        } else if manualSource != nil {
+            sourceHelp.stringValue = "Records your mic and the selected app. Stop recording when you leave."
+        } else if sourcePicker.itemArray.contains(where: {
+            ($0.representedObject as? String) == GoogleMeetMonitor.bundleID
+        }) {
+            sourceHelp.stringValue = "For a floating call, select Google Meet / Chrome."
+        } else {
+            sourceHelp.stringValue = "Join a call or choose an app to record manually."
+        }
+        growToFitContent()
+    }
+
+    /// Independent of the automatic detector and its one-second status
+    /// updates. A failed Start must remain legible even with alerts muted.
+    func showRecordingHint(_ text: String?) {
+        guard usesMeetFlow else { return }
+        recordingHint.stringValue = text ?? ""
+        recordingHint.textColor = .systemOrange
+        recordingHint.isHidden = recordingHint.stringValue.isEmpty
+        growToFitContent()
+    }
+
+    /// A floating Meet window may have no accessible room URL. The user
+    /// must approve app-wide Chrome audio before this path can start.
+    func offerManualChrome(_ start: @escaping @MainActor () -> Void) {
+        guard usesMeetFlow, panel.attachedSheet == nil else { return }
+        bringToFront()
+        let alert = NSAlert()
+        alert.messageText = "Google Meet in a floating window?"
+        alert.informativeText = "MeetFlow couldn’t verify the call. You can record your microphone and all audible Chrome tabs. Get everyone’s consent and silence other tabs first. Stop recording manually when you leave."
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Record Chrome")
+        alert.beginSheetModal(for: panel) { result in
+            if result == .alertSecondButtonReturn { start() }
+        }
     }
 
     func updateImport(_ update: MediaImportCoordinator.Update) {
@@ -317,13 +528,27 @@ final class StatusWindow {
 
     func update(state: MenuBarController.State, elapsed: String?) {
         let recording = state != .idle
+        if usesMeetFlow {
+            sourcePicker.isEnabled = !recording
+            sourcePicker.isHidden = recording
+            activeSource.isHidden = !recording
+            sourceHelp.isHidden = recording
+            audioAccess.isHidden = recording
+            audioMeters.isHidden = !recording
+            pauseButton.isHidden = !recording
+            toggleButton.bezelColor = recording ? .systemRed : .controlAccentColor
+            isCapturing = recording
+            liveCheckbox.title = "Live transcript"
+            liveCheckbox.isHidden = !recording
+            liveSection.isHidden = !Platform.supportsLocalModels || (!recording && liveReveal.isHidden)
+        }
         icon.image = FeatherIcon.image(
             size: 18,
             color: FeatherIcon.color(recording: recording, paused: state == .paused)
         )
         switch state {
         case .idle:
-            stateLabel.stringValue = localised("ready", "готов")
+            stateLabel.stringValue = usesMeetFlow ? "Not recording" : localised("ready", "готов")
             stateLabel.textColor = .labelColor
             toggleButton.title = localised("Start recording", "Начать запись")
             pauseButton.title = localised("Pause", "Пауза")
@@ -342,6 +567,12 @@ final class StatusWindow {
             toggleButton.title = localised("Stop recording", "Остановить запись")
             pauseButton.title = localised("Resume", "Продолжить")
             pauseButton.isEnabled = true
+        }
+        if usesMeetFlow {
+            if !recording { toggleButton.title = idleAction }
+            icon.image = NSImage(systemSymbolName: recording ? "record.circle.fill" : "waveform", accessibilityDescription: nil)
+            icon.contentTintColor = recording ? .systemRed : .controlAccentColor
+            growToFitContent()
         }
         audioMeters.setActive(state == .recording)
     }
@@ -362,6 +593,7 @@ final class StatusWindow {
 
     func updateAutoRecord(enabled: Bool, decision: String?) {
         autoRecordCheckbox.state = enabled ? .on : .off
+        if usesMeetFlow { showOutput(auto: enabled) }
         decisionLabel.stringValue = decision ?? ""
         decisionLabel.isHidden = !enabled || decision == nil
         growToFitContent()
@@ -422,6 +654,9 @@ final class StatusWindow {
             for: snapshot, revealed: liveRevealedAfterStop)
         showLiveText(visibility.showsTranscript)
         liveReveal.isHidden = !visibility.showsRevealLink
+        if usesMeetFlow {
+            liveSection.isHidden = !Platform.supportsLocalModels || (!isCapturing && liveReveal.isHidden)
+        }
         growToFitContent()
     }
 
@@ -504,6 +739,9 @@ final class StatusWindow {
         var frame = panel.frame
         frame.origin.y += frame.height - height
         frame.size.height = height
+        if usesMeetFlow, let visible = panel.screen?.visibleFrame, height <= visible.height {
+            frame.origin.y = max(visible.minY, min(visible.maxY - height, frame.origin.y))
+        }
         panel.setFrame(frame, display: true, animate: panel.isVisible)
     }
 
@@ -526,6 +764,11 @@ final class StatusWindow {
     }
 
     @objc private func toggleClicked() { onToggle?() }
+    @objc private func settingsClicked() { onShowSettings?() }
+    @objc private func sourceChanged() {
+        showRecordingHint(nil)
+        updateSourceHelp()
+    }
     @objc private func pauseClicked() { onTogglePause?() }
     @objc private func autoRecordClicked() { onToggleAutoRecord?() }
     @objc private func liveClicked() { onToggleLive?(liveCheckbox.state == .on) }
