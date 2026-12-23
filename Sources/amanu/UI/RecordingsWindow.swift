@@ -38,6 +38,16 @@ final class RecordingsWindow: NSObject {
     private let table = RecordingsTable()
     private let scroll = NSScrollView()
 
+    private let usesLibrary = Home.current.usesMeetFlow
+    private var library = MeetingLibrary()
+    private let search = NSSearchField()
+    private let scope = NSSegmentedControl(
+        labels: ["All", "Summaries", "Pinned"], trackingMode: .selectOne, target: nil, action: nil)
+    private let countLabel = NSTextField(labelWithString: "")
+    private let pinButton = NSButton()
+    private let renameButton = NSButton()
+    private var refreshingRows = false
+
     private let detailTitle = NSTextField(labelWithString: "")
     private let openingLabel = NSTextField(labelWithString: "")
     private let speakersStack = NSStackView()
@@ -94,20 +104,23 @@ final class RecordingsWindow: NSObject {
         )
         super.init()
 
-        panel.title = localised("Recordings", "Записи")
+        panel.title = usesLibrary ? "Meeting library" : localised("Recordings", "Записи")
         panel.isReleasedWhenClosed = false
-        panel.setFrameAutosaveName("amanu.recordings")
-        panel.contentMinSize = NSSize(width: 860, height: 560)
+        panel.setFrameAutosaveName(usesLibrary ? "MeetFlow.library" : "amanu.recordings")
+        panel.contentMinSize = NSSize(width: usesLibrary ? 920 : 860, height: 560)
 
         buildTable()
         panel.contentView = buildLayout()
         panel.initialFirstResponder = table
         if panel.frame.origin == .zero { panel.center() }
-        // The first list is read here, on the spot: the window is built once,
-        // the first time somebody asks for it, and a window that opened empty
-        // and filled in a moment later would be a first picture of it that
-        // is wrong. Every later look is `reload`, off the main thread.
-        show(SessionInventory.scan(root: root))
+        if usesLibrary {
+            // Indexing meeting notes can involve a slow external disk.
+            updateButtons()
+            countLabel.stringValue = "Loading meetings…"
+            reload()
+        } else {
+            show(SessionInventory.scan(root: root))
+        }
     }
 
     func show() {
@@ -116,7 +129,7 @@ final class RecordingsWindow: NSObject {
                 .artifact: .text(Analytics.Artifact.recordingsWindow.rawValue),
             ])
         }
-        reload()
+        if !usesLibrary || scan == nil { reload() }
         panel.makeKeyAndOrderFront(nil)
     }
 
@@ -131,7 +144,10 @@ final class RecordingsWindow: NSObject {
 
     var listLines: [String] {
         table.tableColumns.map(\.title) + items.flatMap { item in
-            table.tableColumns.map { Self.cell(item, column: $0.identifier.rawValue) ?? "" }
+            if let entry = library.entries[item.dir] {
+                return [entry.title, entry.stamp, entry.status]
+            }
+            return table.tableColumns.map { Self.cell(item, column: $0.identifier.rawValue) ?? "" }
         }
     }
 
@@ -140,7 +156,7 @@ final class RecordingsWindow: NSObject {
     private func buildTable() {
         // The identifier is the program's name for a column and stays
         // English; the title is what a person reads.
-        let columns: [(String, String, CGFloat)] = [
+        let columns: [(String, String, CGFloat)] = usesLibrary ? [("library", "Meetings", 244)] : [
             ("when", localised("When", "Когда"), 130),
             ("meeting", localised("Meeting", "Встреча"), 250),
             ("transcript", localised("Transcript", "Расшифровка"), 150),
@@ -153,12 +169,19 @@ final class RecordingsWindow: NSObject {
             column.width = width
             table.addTableColumn(column)
         }
-        table.usesAlternatingRowBackgroundColors = true
-        table.rowHeight = 22
+        if usesLibrary {
+            table.style = .sourceList
+            table.headerView = nil
+            table.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
+            table.tableColumns.first?.resizingMask = .autoresizingMask
+            table.setAccessibilityLabel("Meetings")
+        }
+        table.usesAlternatingRowBackgroundColors = !usesLibrary
+        table.rowHeight = usesLibrary ? 68 : 22
         table.dataSource = self
         table.delegate = self
         table.target = self
-        table.doubleAction = #selector(openFolderClicked)
+        table.doubleAction = usesLibrary ? #selector(readSummary) : #selector(openFolderClicked)
         table.onDelete = { [weak self] in self?.deleteButton.performClick(nil) }
         retranscriptionMenu.delegate = self
         for engine in Self.retranscriptionEngines {
@@ -231,15 +254,19 @@ final class RecordingsWindow: NSObject {
         rootPath.lineBreakMode = .byTruncatingMiddle
         rootPath.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         rootPath.toolTip = root.path
+        rootPath.isHidden = usesLibrary
         let toolbar = NSStackView(views: [importButton, openRootButton, NSView(), rootPath])
         toolbar.orientation = .horizontal
         toolbar.spacing = 8
         toolbar.heightAnchor.constraint(equalTo: importButton.heightAnchor).isActive = true
 
-        let processingButtons = NSStackView(views: [
-            finishButton, retranscribeButton, openTranscriptButton,
-            copySummaryButton, openFolderButton, deleteButton,
-        ])
+        var actions = [finishButton, retranscribeButton, openTranscriptButton]
+        if !usesLibrary { actions.append(copySummaryButton) }
+        actions += [openFolderButton, deleteButton]
+        if usesLibrary {
+            for action in actions { action.controlSize = .small }
+        }
+        let processingButtons = NSStackView(views: actions)
         processingButtons.orientation = .horizontal
         processingButtons.spacing = 8
         processingButtons.heightAnchor.constraint(equalTo: finishButton.heightAnchor).isActive = true
@@ -296,29 +323,36 @@ final class RecordingsWindow: NSObject {
         versionSelector.target = self
         versionSelector.action = #selector(versionSelected(_:))
         versionSelector.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        let detail = NSStackView(views: [detailTitle, versionSelector, detailTabs, processingButtons, busyLabel])
+        let header: NSView = usesLibrary ? libraryHeader() : detailTitle
+        let detail = NSStackView(views: [header, versionSelector, detailTabs, processingButtons, busyLabel])
         detail.orientation = .vertical
         detail.distribution = .fill
         detail.alignment = .leading
         detail.spacing = 10
         detail.edgeInsets = NSEdgeInsets(top: 10, left: 0, bottom: 0, right: 0)
         NSLayoutConstraint.activate([
-            detailTitle.widthAnchor.constraint(equalTo: detail.widthAnchor),
+            header.widthAnchor.constraint(equalTo: detail.widthAnchor),
             detailTabs.widthAnchor.constraint(equalTo: detail.widthAnchor),
             versionSelector.widthAnchor.constraint(lessThanOrEqualTo: detail.widthAnchor),
             detail.heightAnchor.constraint(greaterThanOrEqualToConstant: 260),
         ])
         detailTabs.setContentHuggingPriority(.defaultLow, for: .vertical)
         scroll.setContentHuggingPriority(.defaultLow, for: .vertical)
-        let split = NSSplitView()
-        split.isVertical = false
-        split.dividerStyle = .thin
-        split.autosaveName = "amanu.recordings.split"
-        split.setContentHuggingPriority(.defaultLow, for: .vertical)
-        split.addArrangedSubview(scroll)
-        split.addArrangedSubview(detail)
-        split.setHoldingPriority(.defaultLow, forSubviewAt: 0)
-        split.setHoldingPriority(.defaultLow, forSubviewAt: 1)
+        let split: NSView
+        if usesLibrary {
+            split = libraryLayout(detail)
+        } else {
+            let divider = NSSplitView()
+            divider.isVertical = false
+            divider.dividerStyle = .thin
+            divider.autosaveName = "amanu.recordings.split"
+            divider.setContentHuggingPriority(.defaultLow, for: .vertical)
+            divider.addArrangedSubview(scroll)
+            divider.addArrangedSubview(detail)
+            divider.setHoldingPriority(.defaultLow, forSubviewAt: 0)
+            divider.setHoldingPriority(.defaultLow, forSubviewAt: 1)
+            split = divider
+        }
 
         importStatus.onCancel = { [weak self] in self?.onCancelImport?() }
         let content = NSStackView(views: [
@@ -342,6 +376,63 @@ final class RecordingsWindow: NSObject {
             toolbar.widthAnchor.constraint(equalTo: content.widthAnchor, constant: -28),
             importStatus.widthAnchor.constraint(equalTo: content.widthAnchor, constant: -28),
             split.widthAnchor.constraint(equalTo: content.widthAnchor, constant: -28),
+        ])
+        return container
+    }
+
+    private func libraryHeader() -> NSView {
+        detailTitle.maximumNumberOfLines = 1
+        detailTitle.lineBreakMode = .byTruncatingTail
+        detailTitle.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        renameButton.title = "Rename…"
+        renameButton.identifier = .init("rename-meeting")
+        renameButton.action = #selector(renameMeeting)
+        pinButton.title = "Pin"
+        pinButton.identifier = .init("pin-meeting")
+        pinButton.action = #selector(togglePin)
+        for button in [renameButton, pinButton] {
+            button.bezelStyle = .rounded
+            button.target = self
+        }
+        let header = NSStackView(views: [detailTitle, NSView(), renameButton, pinButton, copySummaryButton])
+        header.orientation = .horizontal
+        header.spacing = 8
+        return header
+    }
+
+    private func libraryLayout(_ detail: NSView) -> NSView {
+        search.identifier = .init("meeting-search")
+        search.placeholderString = "Search titles, dates, summaries"
+        search.sendsSearchStringImmediately = true
+        search.target = self
+        search.action = #selector(filterLibrary)
+        scope.identifier = .init("meeting-filter")
+        scope.selectedSegment = 0
+        scope.segmentDistribution = .fillEqually
+        scope.target = self
+        scope.action = #selector(filterLibrary)
+        countLabel.font = .systemFont(ofSize: 11)
+        countLabel.textColor = .secondaryLabelColor
+        let sidebar = NSStackView(views: [search, scope, scroll, countLabel])
+        sidebar.orientation = .vertical
+        sidebar.alignment = .leading
+        sidebar.spacing = 10
+        sidebar.distribution = .fill
+        let container = NSView()
+        for pane in [sidebar, detail] {
+            pane.translatesAutoresizingMaskIntoConstraints = false
+            container.addSubview(pane)
+            pane.topAnchor.constraint(equalTo: container.topAnchor).isActive = true
+            pane.bottomAnchor.constraint(equalTo: container.bottomAnchor).isActive = true
+        }
+        NSLayoutConstraint.activate([
+            sidebar.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            sidebar.widthAnchor.constraint(equalToConstant: 270),
+            search.widthAnchor.constraint(equalTo: sidebar.widthAnchor),
+            scope.widthAnchor.constraint(equalTo: sidebar.widthAnchor),
+            scroll.widthAnchor.constraint(equalTo: sidebar.widthAnchor),
+            detail.leadingAnchor.constraint(equalTo: sidebar.trailingAnchor, constant: 16),
+            detail.trailingAnchor.constraint(equalTo: container.trailingAnchor),
         ])
         return container
     }
@@ -373,6 +464,12 @@ final class RecordingsWindow: NSObject {
         rootPath.stringValue = folder.path
         rootPath.toolTip = folder.path
         table.deselectAll(nil)
+        if usesLibrary {
+            library = MeetingLibrary()
+            search.stringValue = ""
+            scope.selectedSegment = 0
+            filterLibrary()
+        }
         reload()
     }
 
@@ -406,12 +503,21 @@ final class RecordingsWindow: NSObject {
         // Carried across by hand: a detached task does not inherit the home
         // a test scoped, and the scan reads the config for what is owed.
         let home = Home.current
+        let indexSummaries = usesLibrary
         scan = Task { [weak self] in
-            let found = await Task.detached(priority: .userInitiated) {
-                Home.$scoped.withValue(home) { SessionInventory.scan(root: root) }
+            let (found, index) = await Task.detached(priority: .userInitiated) {
+                Home.$scoped.withValue(home) {
+                    let items = SessionInventory.scan(root: root)
+                    return (items, indexSummaries ? MeetingLibrary(items: items) : nil)
+                }
             }.value
             guard let self, generation == self.scans else { return }
-            self.show(found)
+            if let index {
+                self.library = index
+                self.applyFilter(refreshDetail: true)
+            } else {
+                self.show(found)
+            }
             self.scan = nil
         }
     }
@@ -430,19 +536,34 @@ final class RecordingsWindow: NSObject {
         reload()
     }
 
-    private func show(_ found: [SessionInventory.Item]) {
+    @objc private func filterLibrary() {
+        applyFilter(refreshDetail: false)
+    }
+
+    private func applyFilter(refreshDetail: Bool) {
+        let selectedScope = MeetingLibrary.Scope(rawValue: scope.selectedSegment) ?? .all
+        let found = library.results(query: search.stringValue, scope: selectedScope)
+        countLabel.stringValue = found.count == 1 ? "1 meeting" : "\(found.count) meetings"
+        show(found, refreshDetail: refreshDetail)
+    }
+
+    private func show(_ found: [SessionInventory.Item], refreshDetail: Bool = true) {
         let previousRow = table.selectedRow
         let previous = selected?.dir
+        refreshingRows = true
         items = found
         table.reloadData()
         if let row = Self.nextSelectionRow(previousDir: previous, previousRow: previousRow, in: items) {
             let disappeared = previous == nil || items[row].dir != previous
             table.selectRowIndexes([row], byExtendingSelection: false)
-            if disappeared { table.scrollRowToVisible(row) }
+            if disappeared || (usesLibrary && previousRow != row) { table.scrollRowToVisible(row) }
         } else {
             table.deselectAll(nil)
         }
-        showDetail()
+        refreshingRows = false
+        // Typing another letter should not reparse an hour-long transcript
+        // or jump to the top of the summary being read.
+        if refreshDetail || previous == nil || previous != selected?.dir { showDetail() }
     }
 
     /// Which row stays selected when the list refreshes: the same recording if
@@ -467,6 +588,7 @@ final class RecordingsWindow: NSObject {
 
     private func showDetail() {
         if versionSession != selected?.dir {
+            if usesLibrary { readSummary() }
             versionSession = selected?.dir
             versionKey = nil
         }
@@ -495,15 +617,30 @@ final class RecordingsWindow: NSObject {
                 : localised("Select a recording", "Выберите запись")
             openingLabel.stringValue = ""
             summaryText.string = ""
+            if usesLibrary {
+                detailTitle.toolTip = nil
+                pinButton.title = "Pin"
+                if library.entries.isEmpty {
+                    summaryText.string = "Record a meeting or import audio to get started. Your meeting summaries will appear here."
+                } else if items.isEmpty {
+                    detailTitle.stringValue = "No matching meetings"
+                    summaryText.string = "Change your search or select All to see more meetings."
+                }
+            }
             transcriptText.string = ""
             updateButtons()
             return
         }
 
-        detailTitle.stringValue = item.title ?? item.name
+        let entry = library.entries[item.dir]
+        detailTitle.stringValue = entry?.title ?? item.title ?? item.name
+        if usesLibrary {
+            detailTitle.toolTip = detailTitle.stringValue
+            pinButton.title = entry?.preferences.pinned == true ? "Unpin" : "Pin"
+        }
         let dir = artifactDirectory ?? item.dir
         if let request = selectedVersion, request.isRequest {
-            summaryText.string = ""
+            summaryText.string = usesLibrary ? "Waiting for the new transcript." : ""
             openingLabel.stringValue = ""
             transcriptText.string = request.title
             if case .failed(let reason) = request.state { transcriptText.string += "\n\n" + reason }
@@ -512,17 +649,21 @@ final class RecordingsWindow: NSObject {
             updateButtons()
             return
         }
-        let summary = try? String(contentsOf: dir.appendingPathComponent("summary.md"), encoding: .utf8)
+        let summary = usesLibrary ? Self.summary(in: dir)
+            : try? String(contentsOf: dir.appendingPathComponent("summary.md"), encoding: .utf8)
         var summaryPreview = summary ?? (item.summary == .off
             ? localised("Summaries are off.", "Саммари выключены.")
             : localised("No summary yet.", "Саммари пока нет."))
+        if summary == nil, let entry {
+            summaryPreview = dir == item.dir ? entry.placeholder : "No summary for this transcript version."
+        }
         summaryText.identifier = summary == nil ? nil : .init("meeting-words")
         if summary != nil && !PostProcessor.hasCurrentSummary(dir) {
             summaryPreview = localised(
                 "This summary belongs to the previous transcript.\n\n",
                 "Это саммари предыдущей расшифровки.\n\n") + summaryPreview
         }
-        summaryText.textStorage?.setAttributedString(MarkdownPreview.render(summaryPreview))
+        summaryText.textStorage?.setAttributedString(MarkdownPreview.render(summaryPreview, reading: usesLibrary))
         let transcript = PostProcessor.readTranscript(dir)
         let markdown = try? String(contentsOf: dir.appendingPathComponent("transcript.md"), encoding: .utf8)
         let transcriptPreview = markdown ?? transcript?.rendered(
@@ -612,6 +753,8 @@ final class RecordingsWindow: NSObject {
         } ?? false)
         copySummaryButton.isEnabled = selectedVersion?.isRequest != true
             && artifactDirectory.flatMap(Self.summary(in:)) != nil
+        pinButton.isEnabled = !deleting && item != nil
+        renameButton.isEnabled = !deleting && item != nil
         openFolderButton.isEnabled = item != nil
         deleteButton.isEnabled = !working && !deleting && item != nil
         busyLabel.isHidden = !working
@@ -627,6 +770,44 @@ final class RecordingsWindow: NSObject {
     }
 
     // MARK: - actions
+
+    @objc private func readSummary() {
+        detailTabs.selectTabViewItem(at: 0)
+    }
+
+    private func savePreferences(_ preferences: MeetingLibrary.Preferences, in dir: URL) {
+        do {
+            try library.update(preferences, for: dir)
+            applyFilter(refreshDetail: true)
+            if scan != nil { reload() }
+        } catch {
+            NSAlert(error: error).runModal()
+        }
+    }
+
+    @objc private func togglePin() {
+        guard let dir = selected?.dir, var preferences = library.entries[dir]?.preferences else { return }
+        preferences.pinned.toggle()
+        savePreferences(preferences, in: dir)
+    }
+
+    @objc private func renameMeeting() {
+        guard let dir = selected?.dir, let entry = library.entries[dir] else { return }
+        let alert = NSAlert()
+        alert.messageText = "Rename meeting"
+        alert.informativeText = "This changes the library title only. Leave it blank to restore the original."
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 24))
+        field.stringValue = entry.title
+        alert.accessoryView = field
+        alert.addButton(withTitle: "Save")
+        alert.addButton(withTitle: "Cancel")
+        alert.window.initialFirstResponder = field
+        guard alert.runModal() == .alertFirstButtonReturn,
+              var preferences = library.entries[dir]?.preferences else { return }
+        let name = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        preferences.name = name.isEmpty ? nil : name
+        savePreferences(preferences, in: dir)
+    }
 
     @objc private func nameEdited(_ sender: NSTextField) {
         guard let id = sender.identifier?.rawValue else { return }
@@ -1007,7 +1188,12 @@ final class RecordingsWindow: NSObject {
                 } else {
                     // Drop the deleted row immediately so a follow-up ⌘⌫ sees
                     // the next visible row instead of waiting on a full disk scan.
-                    show(items.filter { $0.dir != item.dir })
+                    if usesLibrary {
+                        library.remove(item.dir)
+                        filterLibrary()
+                    } else {
+                        show(items.filter { $0.dir != item.dir })
+                    }
                     if hadTableFocus, panel.isKeyWindow { panel.makeFirstResponder(table) }
                 }
                 reload()
@@ -1095,6 +1281,7 @@ extension RecordingsWindow: NSTableViewDataSource, NSTableViewDelegate, NSMenuDe
         row: Int
     ) -> Any? {
         guard row < items.count, let column = tableColumn?.identifier.rawValue else { return nil }
+        if column == "library" { return library.entries[items[row].dir]?.title }
         return Self.cell(items[row], column: column)
     }
 
@@ -1105,6 +1292,14 @@ extension RecordingsWindow: NSTableViewDataSource, NSTableViewDelegate, NSMenuDe
     ) -> NSView? {
         guard row < items.count, let column = tableColumn?.identifier.rawValue else { return nil }
         let item = items[row]
+        if column == "library", let entry = library.entries[item.dir] {
+            let id = NSUserInterfaceItemIdentifier("meeting-library-row")
+            let view = tableView.makeView(withIdentifier: id, owner: self) as? MeetingLibraryRow
+                ?? MeetingLibraryRow(frame: .zero)
+            view.identifier = id
+            view.display(entry)
+            return view
+        }
         let label = NSTextField(labelWithString: Self.cell(item, column: column) ?? "")
         label.lineBreakMode = .byTruncatingTail
 
@@ -1128,7 +1323,7 @@ extension RecordingsWindow: NSTableViewDataSource, NSTableViewDelegate, NSMenuDe
     }
 
     func tableViewSelectionDidChange(_ notification: Notification) {
-        showDetail()
+        if !refreshingRows { showDetail() }
     }
 
     /// One cell, as words. Apart from the data source this is what

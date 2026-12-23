@@ -1,6 +1,7 @@
 import CoreGraphics
 import Foundation
 import ScreenCaptureKit
+import os
 
 /// A poll is confined to the one audio client the user is recording. Window
 /// titles and room identifiers are never logged or included in the recap.
@@ -58,6 +59,22 @@ enum ShareWindow {
         let identity: Identity
         let window: SCWindow
         let evidence: ShareEvidence.Verdict
+        let viewport: CGRect?
+    }
+
+    // AX and SCWindow use screen points. Round inward in the actual captured
+    // pixels so no browser tab strip or address bar reaches OCR or the recap.
+    static func cropRect(viewport: CGRect, frame: CGRect, pixels: CGSize) -> CGRect? {
+        guard !frame.isEmpty, !viewport.isEmpty, frame.contains(viewport),
+              pixels.width > 0, pixels.height > 0 else { return nil }
+        let sx = pixels.width / frame.width
+        let sy = pixels.height / frame.height
+        let x = ceil((viewport.minX - frame.minX) * sx)
+        let y = ceil((viewport.minY - frame.minY) * sy)
+        let right = floor((viewport.maxX - frame.minX) * sx)
+        let bottom = floor((viewport.maxY - frame.minY) * sy)
+        guard right > x, bottom > y else { return nil }
+        return CGRect(x: x, y: y, width: right - x, height: bottom - y)
     }
 
     private static func target(_ family: String) async throws -> Target? {
@@ -72,17 +89,20 @@ enum ShareWindow {
             guard window.belongs(to: family) else { continue }
             let room: String?
             let evidence: ShareEvidence.Verdict
+            let viewport: CGRect?
             if chrome {
                 guard let valid = MeetWindowProbe.match(pid: app.processID, frame: item.frame) else { continue }
                 room = valid.room
                 evidence = valid.evidence
+                viewport = valid.viewport
             } else {
                 room = nil
                 evidence = ShareEvidence.classify([window.title])
+                viewport = nil
             }
-            guard match == nil else { return nil }
+            guard match == nil else { MeetWindowProbe.log.debug("Multiple matching windows"); return nil }
             match = Target(identity: Identity(window: item.windowID, pid: app.processID, room: room),
-                           window: item, evidence: evidence)
+                           window: item, evidence: evidence, viewport: viewport)
         }
         return match
     }
@@ -92,13 +112,14 @@ enum ShareWindow {
         if family == GoogleMeetMonitor.bundleID && !MeetAccessibility.check() { return .needsMeetAccess }
         do {
             guard let initial = try await target(family), pinned == nil || pinned == initial.identity
-            else { return .unavailable }
+            else { MeetWindowProbe.log.debug("No matching capture target"); return .unavailable }
             guard initial.evidence != .local else { return .waiting }
             try Task.checkCancellation()
             guard Config.autoScenesEnabled(), CGPreflightScreenCaptureAccess() else { return .needsScreenAccess }
             let filter = SCContentFilter(desktopIndependentWindow: initial.window)
             let size = filter.contentRect.size
-            guard size.width >= 480, size.height >= 270 else { return .unavailable }
+            guard size.width >= 480, size.height >= 270
+            else { MeetWindowProbe.log.debug("ScreenCaptureKit content too small"); return .unavailable }
             let scale = min(1440 / size.width, 900 / size.height, max(1, CGFloat(filter.pointPixelScale)))
             let config = SCStreamConfiguration()
             config.width = Int(size.width * scale)
@@ -108,16 +129,31 @@ enum ShareWindow {
             config.includeChildWindows = false
             config.ignoreShadowsSingleWindow = true
             config.preservesAspectRatio = true
-            let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+            let captured = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
             try Task.checkCancellation()
             guard let final = try await target(family), final.identity == initial.identity,
-                  final.window.frame == initial.window.frame else { return .unavailable }
+                  final.window.frame == initial.window.frame, final.viewport == initial.viewport
+            else { MeetWindowProbe.log.debug("Capture target changed"); return .unavailable }
+            let image: CGImage
+            if family == GoogleMeetMonitor.bundleID {
+                let pixels = CGSize(width: captured.width, height: captured.height)
+                guard let viewport = final.viewport,
+                      let crop = cropRect(viewport: viewport, frame: final.window.frame, pixels: pixels),
+                      let page = captured.cropping(to: crop)
+                else { MeetWindowProbe.log.debug("Meet viewport crop failed"); return .unavailable }
+                image = page
+            } else {
+                image = captured
+            }
             // Only status strips are read for non-presenting calls. Never pass
             // an ordinary call frame to the slide sampler or the recap.
             let badge = ShareEvidence.detect(in: image)
             guard eligible(before: initial.identity, after: final.identity,
                            signals: [initial.evidence, final.evidence, badge]) else { return .waiting }
             return .presentation(final.identity, image)
-        } catch { return .unavailable }
+        } catch {
+            if !Task.isCancelled { MeetWindowProbe.log.debug("ScreenCaptureKit request failed") }
+            return .unavailable
+        }
     }
 }

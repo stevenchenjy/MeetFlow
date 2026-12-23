@@ -322,9 +322,13 @@ final class StatusWindow {
         ]
         var footer: NSStackView?
         if usesMeetFlow {
-            manage.title = "Recordings"
+            manage.title = "Meeting library"
+            manage.keyEquivalent = "l"
+            manage.keyEquivalentModifierMask = .command
+            manage.identifier = NSUserInterfaceItemIdentifier("meeting-library")
+            manage.toolTip = "Search and read meeting summaries, transcripts and recordings (⌘L)"
             importButton.title = "Import audio…"
-            for (button, symbol) in [(manage, "list.bullet"), (importButton, "square.and.arrow.down")] {
+            for (button, symbol) in [(manage, "books.vertical"), (importButton, "square.and.arrow.down")] {
                 button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
                 button.imagePosition = .imageLeading
                 button.imageScaling = .scaleProportionallyDown
@@ -537,6 +541,7 @@ final class StatusWindow {
         let count = status.count == 1 ? "1 scene" : "\(status.count) scenes"
         removeScenes.isHidden = status.count == 0
         screenLabel.textColor = .secondaryLabelColor
+        screenLabel.toolTip = nil
         screenAction.toolTip = nil
         switch status.mode {
         case .automatic(let phase):
@@ -548,7 +553,9 @@ final class StatusWindow {
             case .presenting:
                 screenLabel.stringValue = "Presenting · " + count
                 screenLabel.textColor = .systemBlue
-            case .unavailable: screenLabel.stringValue = "Show the meeting window" + suffix
+            case .unavailable:
+                screenLabel.stringValue = "Waiting for meeting window" + suffix
+                screenLabel.toolTip = "Audio continues. Keep one call window visible. For Google Meet, show the full call tab in its own Chrome window."
             case .screenPermission: screenLabel.stringValue = "Allow screen access in Setup"
             case .browserPermission: screenLabel.stringValue = "Allow Meet access in Setup"
             }

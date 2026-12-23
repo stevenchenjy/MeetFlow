@@ -9,7 +9,15 @@ Open MeetFlow and allow microphone access. Leave **Ask to record meetings** on i
 1. Join your meeting. After about three seconds of a stable call signal, a small **Record this meeting?** panel appears near the top right of the display with the pointer. It leaves keyboard focus with your call.
 2. Once everyone agrees, click **Record**. Recording starts after the next check of that meeting. Nothing before approval is recorded. **Skip** or a minute without an answer dismisses the prompt. Use **Record now** if you change your mind.
 3. Leave the meeting normally. A countdown gives the call about 15 seconds to reconnect. If it stays disconnected, MeetFlow stops and saves your recording, then starts the local transcript and any enabled notes. A change to a different verified Google Meet room stops the old recording immediately.
-4. Open **Recordings** to read the transcript and notes. You can always click **Stop recording** yourself.
+4. Open **Meeting library** to read the transcript and notes. You can always click **Stop recording** yourself.
+
+## Read and organize your meetings
+
+Click **Meeting library** in the main panel or press **⌘L** while the panel is active. Select a meeting on the left to read its **Summary**. Switch to **Transcript** to check the original wording. If the summary is still processing, the reader shows its status and refreshes when it finishes.
+
+- Choose **Summaries** to see meetings with notes. Search for a title, date or words from a recap. Combine terms to narrow the list.
+- **Pin** keeps a meeting at the top. **Pinned** shows only your pins. **Rename** changes the title in the library. Clear the name to restore the original.
+- **Copy summary** copies the original Markdown. You can read earlier summaries immediately. Each meeting still has one local `summary.md`, with its title and pin saved separately in `.meetflow-library.json`. Organizing and reading your library use no Codex quota.
 
 ## Record a floating Google Meet window
 
@@ -25,6 +33,7 @@ Set this up once, outside a call. Go to **Setup**, leave **Generate English note
 Once a recording starts, leave the meeting visible. For Google Meet, use the full call tab in its own Chrome window. A small floating speaker window alone will not work for automatic scenes. MeetFlow checks the recorded app for a single meeting window and reads presenter labels on this Mac. It keeps slides only after detecting a remote presenter. No window picker is required for automatic capture.
 
 - **Watching for shares** means no remote presentation is confirmed. **Presenting** shows the current number of scenes. The counter can stay at zero until the slide is stable and legible.
+- **Waiting for meeting window** means MeetFlow could not verify a single window for capture. Audio continues. Keep the full call visible and close any duplicate view of the same meeting.
 - **Turn off** stops checking for the rest of this call. **Finish** stops checking and keeps selected scenes. **Remove** stops checking and clears them. A pause suspends automatic checks and resuming restarts them. Stopping the recording ends all checks.
 - If the window is unrecognized or you miss a share, click **Turn off** or **Finish**, then **Add screen context…** or **Add more…** to choose a window manually. Manual sharing requires a fresh choice after a pause.
 
@@ -65,7 +74,7 @@ For a desktop client, the app checks that the original client’s input and outp
 
 Even short approved recordings are kept. The duration limit, sleep or a lost audio source can end a session. Check both ends of important calls.
 
-Each meeting has its own folder under `~/Recordings/MeetFlow/`. Open **Recordings** to review, export or retry. A recorded meeting produces stereo `audio.m4a` (mic left, call right), `transcript.json`, `transcript.md`, `meta.json` and, if enabled and successful, `summary.md`. Imported files use `source.m4a`. Retain only the files you need.
+Each meeting has its own folder under `~/Recordings/MeetFlow/`. Open **Meeting library** to review, export or retry. A recorded meeting produces stereo `audio.m4a` (mic left, call right), `transcript.json`, `transcript.md`, `meta.json` and, if enabled and successful, `summary.md`. Imported files use `source.m4a`. Retain only the files you need.
 
 Local Whisper handles speech recognition. Optional remote speaker separation uses another local model. Verify proper names, figures, assignments and timecodes against the transcript and audio. English notes contain an overview, decisions, action items with owners and deadlines, and open questions.
 

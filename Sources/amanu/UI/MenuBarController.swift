@@ -130,7 +130,7 @@ final class MenuBarController {
         // recording or opens a list depending on which item claimed it first
         // is worse than no shortcut.
         let recordings = NSMenuItem(
-            title: localised("Manage recordings…", "Управление записями…"),
+            title: Home.current.usesMeetFlow ? "Meeting library" : localised("Manage recordings…", "Управление записями…"),
             action: #selector(showRecordingsClicked),
             keyEquivalent: "l"
         )

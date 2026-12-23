@@ -31,6 +31,14 @@ struct MeetFlowStatusTests {
             let settings = try #require(content.allDescendants.first {
                 $0.identifier?.rawValue == "meeting-settings"
             } as? NSButton)
+            let library = try #require(content.allDescendants.first {
+                $0.identifier?.rawValue == "meeting-library"
+            } as? NSButton)
+            var openedLibrary = false
+            status.onShowRecordings = { openedLibrary = true }
+            #expect(library.title == "Meeting library")
+            library.performClick(nil)
+            #expect(openedLibrary)
             var starts = 0
             var openedSettings = false
             status.onToggle = { starts += 1 }

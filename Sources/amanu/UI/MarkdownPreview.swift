@@ -4,8 +4,8 @@ import AppKit
 /// breaks to display its block and inline presentation intents in NSTextView.
 @MainActor
 enum MarkdownPreview {
-    static func render(_ markdown: String) -> NSAttributedString {
-        let baseFont = NSFont.systemFont(ofSize: 13)
+    static func render(_ markdown: String, reading: Bool = false) -> NSAttributedString {
+        let baseFont = NSFont.systemFont(ofSize: reading ? 14 : 13)
         guard let parsed = try? AttributedString(markdown: markdown) else {
             return NSAttributedString(string: markdown, attributes: [
                 .font: baseFont, .foregroundColor: NSColor.labelColor,
@@ -13,12 +13,19 @@ enum MarkdownPreview {
         }
         let result = NSMutableAttributedString(string: "")
         var previousBlock: Int?
+        var tables: [Int: NSTextTable] = [:]
+        var rows: [Int: [Int: Int]] = [:]
+        var cells: [Int: NSTextTableBlock] = [:]
+        var lastParagraph: NSParagraphStyle?
         for run in parsed.runs {
             let components = run.presentationIntent?.components ?? []
             let block = components.first?.identity
             let paragraph = NSMutableParagraphStyle()
             paragraph.paragraphSpacing = 8
-            paragraph.lineSpacing = 2
+            paragraph.lineSpacing = reading ? 3 : 2
+            var cell: (id: Int, column: Int)?
+            var rowID: Int?
+            var header = false
             var font = baseFont
             var prefix = ""
             var isCode = false
@@ -46,6 +53,32 @@ enum MarkdownPreview {
                     paragraph.firstLineHeadIndent = indent
                     paragraph.headIndent = indent + 20
                     paragraph.paragraphSpacing = 4
+                case .tableCell(let column) where reading:
+                    cell = (component.identity, column)
+                case .tableHeaderRow where reading:
+                    header = true
+                    rowID = component.identity
+                    font = .systemFont(ofSize: 13, weight: .semibold)
+                case .tableRow where reading:
+                    rowID = component.identity
+                case .table(let columns) where reading:
+                    // Keep inline emphasis and links within a single table cell.
+                    guard let cell, let rowID, !columns.isEmpty else { break }
+                    let id = component.identity
+                    let table = tables[id] ?? NSTextTable()
+                    table.numberOfColumns = columns.count
+                    tables[id] = table
+                    let row = rows[id]?[rowID] ?? rows[id]?.count ?? 0
+                    rows[id, default: [:]][rowID] = row
+                    let block = cells[cell.id] ?? NSTextTableBlock(
+                        table: table, startingRow: row, rowSpan: 1,
+                        startingColumn: cell.column, columnSpan: 1)
+                    block.setWidth(6, type: .absolute, for: .padding)
+                    block.backgroundColor = header ? .controlAccentColor.withAlphaComponent(0.13)
+                        : (row.isMultiple(of: 2) ? .quaternaryLabelColor.withAlphaComponent(0.06) : nil)
+                    cells[cell.id] = block
+                    paragraph.textBlocks = [block]
+                    paragraph.paragraphSpacing = 0
                 case .blockQuote:
                     paragraph.firstLineHeadIndent = 16
                     paragraph.headIndent = 16
@@ -76,7 +109,11 @@ enum MarkdownPreview {
                 let plain: [NSAttributedString.Key: Any] = [
                     .font: baseFont, .foregroundColor: NSColor.labelColor, .paragraphStyle: paragraph,
                 ]
-                if result.length > 0 { result.append(NSAttributedString(string: "\n", attributes: plain)) }
+                if result.length > 0 {
+                    var separator = plain
+                    if reading, let lastParagraph { separator[.paragraphStyle] = lastParagraph }
+                    result.append(NSAttributedString(string: "\n", attributes: separator))
+                }
                 if !prefix.isEmpty { result.append(NSAttributedString(string: prefix, attributes: plain)) }
                 previousBlock = block
             }
@@ -86,6 +123,10 @@ enum MarkdownPreview {
                 attributes[.link] = link
             }
             result.append(NSAttributedString(string: String(parsed[run.range].characters), attributes: attributes))
+            lastParagraph = paragraph
+        }
+        if let lastParagraph, !lastParagraph.textBlocks.isEmpty {
+            result.append(NSAttributedString(string: "\n", attributes: [.paragraphStyle: lastParagraph]))
         }
         return result
     }

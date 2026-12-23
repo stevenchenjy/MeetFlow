@@ -1,21 +1,28 @@
 import AppKit
 import ApplicationServices
+import os
 
 /// Validate the exact window from ScreenCaptureKit on a worker, independently
 /// of the cached audio detector. Never retain a browser element between scans.
 enum MeetWindowProbe {
+    // Static diagnostics only. No AX values, window identifiers or URLs.
+    static let log = Logger(subsystem: "local.meetflow.mac", category: "SceneProbe")
+
     struct Match: Sendable, Equatable {
         let room: String
         let evidence: ShareEvidence.Verdict
+        let viewport: CGRect
     }
 
     static func match(pid: pid_t, frame: CGRect) -> Match? {
-        guard pid > 0, NSRunningApplication(processIdentifier: pid)?.bundleIdentifier == GoogleMeetMonitor.bundleID
-        else { return nil }
+        guard pid > 0, let browser = NSRunningApplication(processIdentifier: pid),
+              browser.bundleIdentifier == GoogleMeetMonitor.bundleID, !browser.isHidden
+        else { log.debug("AX browser not visible"); return nil }
         let deadline = ContinuousClock.now.advanced(by: .milliseconds(900))
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, 0.08)
-        guard let window = window(in: app, frame: frame, until: deadline) else { return nil }
+        guard let window = window(in: app, frame: frame, until: deadline)
+        else { log.debug("AX window geometry unmatched or ambiguous"); return nil }
         let result = inspect(window: window, frame: frame, deadline: deadline, role: { node in
             AXUIElementSetMessagingTimeout(node, 0.08)
             return attribute(node, kAXRoleAttribute) as? String
@@ -32,9 +39,11 @@ enum MeetWindowProbe {
         }, children: { node in
             elements(node, kAXChildrenAttribute, limit: 128)
         })
-        guard let result, ContinuousClock.now < deadline,
+        guard let result else { return nil }
+        guard !browser.isHidden, ContinuousClock.now < deadline,
               let current = self.window(in: app, frame: frame, until: deadline),
-              CFEqual(current, window), ContinuousClock.now < deadline else { return nil }
+              CFEqual(current, window), ContinuousClock.now < deadline
+        else { log.debug("AX window changed or validation timed out"); return nil }
         return result
     }
 
@@ -47,8 +56,7 @@ enum MeetWindowProbe {
     }
 
     private static func window(in app: AXUIElement, frame: CGRect, until deadline: ContinuousClock.Instant) -> AXUIElement? {
-        guard (attribute(app, kAXHiddenAttribute) as? Bool) == false,
-              let windows = elements(app, kAXWindowsAttribute, limit: 24) else { return nil }
+        guard let windows = elements(app, kAXWindowsAttribute, limit: 24) else { return nil }
         var chosen: AXUIElement?
         for window in windows {
             guard ContinuousClock.now < deadline else { return nil }
@@ -70,39 +78,44 @@ enum MeetWindowProbe {
         role: (Node) -> String?, url: (Node) -> URL?, bounds: (Node) -> CGRect?,
         labels: (Node) -> [String], children: (Node) -> [Node]?
     ) -> Match? {
-        func page(_ node: Node) -> String? {
+        func page(_ node: Node) -> (room: String, viewport: CGRect)? {
             guard let location = url(node), GoogleMeetMonitor.isRoom(location),
                   let rect = bounds(node), frame.contains(CGPoint(x: rect.midX, y: rect.midY)),
                   rect.intersection(frame).width >= frame.width * 0.75,
                   rect.intersection(frame).height >= frame.height * 0.50 else { return nil }
-            return location.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            return (location.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")), rect.intersection(frame))
         }
         let skip = [kAXMenuBarRole, kAXTextFieldRole, kAXTextAreaRole, kAXImageRole,
                     kAXStaticTextRole, "AXLink", kAXListRole, kAXTableRole, kAXMenuRole, kAXTabGroupRole]
         var queue = [window]
         var index = 0
-        var root: (node: Node, room: String)?
+        var root: (node: Node, room: String, viewport: CGRect)?
         while index < queue.count {
-            guard ContinuousClock.now < deadline else { return nil }
+            guard ContinuousClock.now < deadline else { log.debug("AX browser scan timed out"); return nil }
             let node = queue[index]
             index += 1
-            guard let kind = role(node) else { return nil }
+            guard let kind = role(node) else { log.debug("AX browser role unavailable"); return nil }
             if kind == "AXWebArea" {
-                guard root == nil, let room = page(node) else { return nil }
-                root = (node, room)
+                guard root == nil else { log.debug("AX multiple documents"); return nil }
+                guard let current = page(node) else { log.debug("AX document URL or viewport rejected"); return nil }
+                root = (node, current.room, current.viewport)
                 continue
             }
-            if skip.contains(kind) || kind == kAXToolbarRole || kind == kAXButtonRole || kind == kAXMenuButtonRole { continue }
-            guard let next = children(node), queue.count + next.count <= 320 else { return nil }
+            // A tab group may wrap the active document. Never read tab
+            // labels or treat a tab-strip button as a meeting control.
+            if (skip.contains(kind) && kind != kAXTabGroupRole) || kind == kAXRadioButtonRole
+                || kind == kAXToolbarRole || kind == kAXButtonRole || kind == kAXMenuButtonRole { continue }
+            guard let next = children(node), queue.count + next.count <= 320
+            else { log.debug("AX browser children unavailable or over limit"); return nil }
             queue += next
         }
-        guard let root, let body = children(root.node) else { return nil }
+        guard let root, let body = children(root.node) else { log.debug("AX document unavailable"); return nil }
         queue = body
         index = 0
         var leave = false
         var evidence = ShareEvidence.Verdict.none
         while index < queue.count {
-            guard ContinuousClock.now < deadline else { return nil }
+            guard ContinuousClock.now < deadline else { log.debug("AX controls scan timed out"); return nil }
             let node = queue[index]
             index += 1
             guard let kind = role(node), kind != "AXWebArea", !skip.contains(kind) else { continue }
@@ -123,8 +136,10 @@ enum MeetWindowProbe {
             guard let next = children(node), queue.count + next.count <= 1200 else { continue }
             queue += next
         }
-        guard leave, page(root.node) == root.room, ContinuousClock.now < deadline else { return nil }
-        return Match(room: root.room, evidence: evidence)
+        guard leave else { log.debug("AX leave control missing"); return nil }
+        guard let current = page(root.node), current.room == root.room, current.viewport == root.viewport,
+              ContinuousClock.now < deadline else { log.debug("AX document changed or timed out"); return nil }
+        return Match(room: root.room, evidence: evidence, viewport: root.viewport)
     }
 
     private static func attribute(_ element: AXUIElement, _ key: String) -> CFTypeRef? {
@@ -148,6 +163,12 @@ enum MeetWindowProbe {
         var array: CFArray?
         let result = AXUIElementCopyAttributeValues(node, key as CFString, 0, limit + 1, &array)
         if result == .attributeUnsupported || result == .noValue { return [] }
+        // Some leaf controls reject index 0 on an empty array. Treat them
+        // as leaves only if AX separately confirms a count of zero.
+        if result == .illegalArgument {
+            var count: CFIndex = 0
+            if AXUIElementGetAttributeValueCount(node, key as CFString, &count) == .success, count == 0 { return [] }
+        }
         guard result == .success, let values = array as? [AXUIElement], values.count <= limit else { return nil }
         return values
     }

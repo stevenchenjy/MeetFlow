@@ -1,22 +1,29 @@
-# MeetFlow 0.1.5 verification
+# MeetFlow 0.1.6 verification
 
-This local build was exercised on an Apple M2 Mac with 8 GB of memory. All spoken examples were synthesized using macOS voices. No private recordings, existing meeting files, or live calls were used.
+Tested on an Apple M2 Mac with 8 GB of memory. The live check used a private Google Meet with a Companion presentation and a prerecorded fictional product review. The independent scene test used an isolated local profile and a fictional slide.
+
+## Google Meet and Codex
+
+- **Audio and automatic stop, 0.1.5.** The built-in audio test passed. In a 74-second Meet recording started with **Record now**, the Chrome audio meter responded to the test clip. Leaving the room triggered the countdown and saved the call with `call-ended`. Local transcription and Codex notes completed automatically. The recap retained the 10% rollout decision and Alex’s Thursday deadline. A product name was misheard. This single-computer check did not establish two-person audio quality or prompt acceptance.
+- **Automatic scenes, 0.1.5.** The receiving Meet tab showed an active presentation. MeetFlow could not verify the window and saved no scene. Version 0.1.6 checks grouped tabs and crops the verified Meet page before text recognition. The new tests cover viewport changes, competing documents and misleading controls outside the page.
+- **Independent scene check.** The sampler, local text recognition and an actual Codex recap ran on a controlled presentation with a simulated presenter signal. The recap cited all three visual-only facts at the correct timestamp, distinguished the proposed scope from the spoken decision and cleared the scene data after success. This check bypassed live window acquisition.
 
 ## Results
 
 | Check | Observed result |
 | --- | --- |
 | Release build | Native arm64 executable on macOS 27.3. The compiled release was repackaged with a SHA-256 verified 574,041,195-byte Whisper model. |
-| Swift test suite | 998 tests passed in 136 suites in a serial run, including simulated call detection, source loss, manual stop, overlapping applications, app-only capture, configuration and per-session consent. |
+| Swift test suite | 1003 tests passed in 137 suites in a serial run, including simulated call detection, source loss, manual stop, overlapping applications, app-only capture, configuration and per-session consent. |
+| Meeting library | An isolated AppKit test opened the summary, switched to the transcript, changed meetings, pinned a meeting and searched its contents. A separate check reopened the library to verify pins and names persist without changing the transcript or original metadata. |
 | Meeting prompt | The offscreen panel has Record and Skip buttons, no default keyboard acceptance and no key focus. Simulations covered a skipped question, a 60-second timeout, a stale click, simultaneous callers, a failed start and lost permissions. The packaged workflow was checked against fresh, legacy, disabled and malformed settings. |
-| Automatic stop | Simulated calls included manual and approved starts, a reconnect during the countdown, a muted participant with an active output stream, an unavailable device list, a different active app, two Meet rooms and Chrome playback after leaving. Live calls were not used for testing. |
+| Automatic stop | Simulated calls included manual and approved starts, a reconnect during the countdown, a muted participant with an active output stream, an unavailable device list, a different active app, two Meet rooms and Chrome playback after leaving. The separate Google Meet result is documented above. |
 | Manual recording | A simulated call started both tracks without browser Accessibility when Chrome was selected. A missing Chrome source did not trigger a system-wide fallback. Inline errors survived the next idle update. |
 | Setup | Tests verify the setup draft leaves preferences unchanged until Save, preserves the saved app list, and fits the initial window. |
 | Automatic presentation checks | Synthetic badges and window fixtures covered a remote presenter, own screen, generic share controls, unrecognized windows and tab changes. No live meeting windows were sampled in these checks. |
 | Live captions | All 22 model assets for the 1120 ms multilingual variant passed hash and length verification. The Swift model store reported ready. Tests exercised Open, Hide, Download, Retry and the distinct final transcript. The model was not run on a real call here. |
 | Scene selection | A local Vision check recognized the amounts on eight synthetic budget slides. Repeated frames were skipped and six separate JPEGs were kept. The sampler tests check blank frames, changes, the count limit, timestamps, and image decoding. |
 | Scene controls | A simulated recording showed the live count, Finish and Remove. A late picker callback could not reopen a stopped selection. The window picker has not been exercised in a live call. |
-| Codex attachments | An offline stand-in checked image order, timestamps, the instruction to treat screen content as untrusted, and 0600 attachments in a 0700 directory. Only the final pass got images. The app removed temporary attachments on success and failure and kept the session copy for a failed recap. No live image request was sent. |
+| Codex attachments | An offline stand-in checked image order, timestamps, the instruction to treat screen content as untrusted, and 0600 attachments in a 0700 directory. Only the final pass got images. The app removed temporary attachments on success and failure and kept the session copy for a failed recap. A separate image request with a fictional slide is documented above. |
 | Fresh data folder | The packaged executable reported the five expected targets, app-only capture, bundled Whisper, English notes, a 3-second start delay and a 15-second stop delay. Prompts were on. Unattended recording, calendar, notes and screen sharing were off. |
 | Local audio import | Whisper on Apple Metal detected English and produced seven segments. New session folders were owner-only (0700) and files were 0600. The optional Core ML encoder was absent, and Whisper used the Metal backend successfully. |
 | Personalized English minutes (0.1.4 baseline) | The packaged app generated an English recap through Codex after a deferred first attempt. The fictional library meeting produced an overview, numbered sections, comparisons, an open review date, a conditional pilot and a seven-row follow-up table. The first draft grouped two assignments under one time. The reviewed example separates those references and the saved instructions now specify one offset per commitment. The revised wording was checked locally without a second successful model call. |
@@ -25,7 +32,7 @@ This local build was exercised on an Apple M2 Mac with 8 GB of memory. All spoke
 | Timing limit | Whisper assigned the brief remote “Thank you” to the start of a segment containing seven seconds of leading silence. Its following sentence was timed correctly. Use timestamps to navigate and check the audio when the exact moment matters. |
 | Packaging | The local ad-hoc signature passed deep verification. The staged app and a fresh extraction of the ZIP also passed strict deep verification. The synced Documents folder adds FinderInfo to the top-level app directory, which prevents strict verification there. The app ran directly in that folder. |
 
-The locally packaged archive is **MeetFlow-mac-arm64.zip**. Its SHA-256 digest is `ad1ddf3cf0205e6878aea235873e36b33878ef0941bda06dc99791f00f961289`. The app has no Apple notarization. Grant access only to the copy you intend to use.
+The locally packaged archive is **MeetFlow-mac-arm64.zip**. Its SHA-256 digest is `70f5735c12446ed5a899f4684adab4a5b34b4328dcd137547111021b69284b3c`. The app has no Apple notarization. Grant access only to the copy you intend to use.
 
 ## Reproduce the checks
 
@@ -41,7 +48,7 @@ The Python test creates an isolated data folder, checks the first-run switches, 
 
 ## Live acceptance checklist
 
-Test one client at a time with a consenting partner or a second device. First choose Skip and check that no file appears. Leave, wait for detection to reset, rejoin and click Record. Disconnect for five seconds, return, then leave completely. Confirm the final stop and that no second prompt appears in the same call. Use headphones, keep other Chrome tabs silent, and check the menu-bar timer before speaking. No platform below has been confirmed in a real call on this Mac yet.
+Test one client at a time with a consenting partner or a second device. First choose Skip and check that no file appears. Leave, wait for detection to reset, rejoin and click Record. Disconnect for five seconds, return, then leave completely. Confirm the final stop and that no second prompt appears in the same call. Use headphones, keep other Chrome tabs silent, and check the menu-bar timer before speaking. Other platforms still need live verification.
 
 | Client | Positive test | False-start check |
 | --- | --- | --- |
