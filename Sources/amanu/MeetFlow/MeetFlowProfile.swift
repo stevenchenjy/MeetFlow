@@ -42,6 +42,11 @@ enum MeetFlowProfile {
         // Amanu interprets [] as "any client". Never pass it through.
         auto["apps"] = matches.isEmpty ? ["local.meetflow.no-client"] : matches
         auto["enabled"] = !matches.isEmpty && explicitlyEnabled(auto["enabled"])
+        // A fresh install can ask, but a malformed preference must not
+        // silently turn prompts back on or expand the saved app selection.
+        let validGroup = raw["auto_record"] == nil || raw["auto_record"] is [String: Any]
+        auto["ask_to_record"] = validGroup && !matches.isEmpty
+            && (auto["ask_to_record"] == nil || explicitlyEnabled(auto["ask_to_record"]))
         auto["any_app"] = false
         auto["mic_activity"] = true
         auto["calendar"] = false
@@ -86,12 +91,14 @@ struct WorkflowReport: ParsableCommand {
         commandName: "workflow", abstract: "Print effective settings without capturing audio or contacting a model.")
     func run() throws {
         try Config.requireReadable()
-        let rule = Config.autoRecord()
+        let rule = Config.meetingWatchSettings()
         let labels = MeetFlowProfile.sources.filter { rule.callApps.contains($0.1) }.map { $0.0 }
         let ready = WhisperModelStore().bytesOnDisk == WhisperModelStore.defaultManifest.expectedBytes
         let summary = Config.summary()
         let values: [String: Any] = [
-            "apps": labels, "auto_record": rule.enabled, "audio": Config.systemAudioScope(),
+            "apps": labels, "audio": Config.systemAudioScope(),
+            "auto_record": !Home.current.usesMeetFlow && rule.enabled,
+            "ask_to_record": Home.current.usesMeetFlow && rule.enabled,
             "auto_scenes": Config.autoScenesEnabled(),
             "keep_audio": Config.keepAudio(), "transcription": Config.transcriptionEngine(),
             "model_present": ready, "summary_enabled": summary.enabled, "backend": summary.backend,

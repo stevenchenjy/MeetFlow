@@ -221,6 +221,8 @@ struct SettingsSchemaTests {
             "excluded_calendar_ids",
             // The switch at the foot of the form.
             "auto_record.enabled",
+            // MeetFlow asks for a separate decision on every detected call.
+            "auto_record.ask_to_record",
             // Both transcription switches off.
             "transcription.enabled",
             // The two switches, "In the cloud" and "On this Mac".
@@ -331,6 +333,7 @@ struct SettingsSchemaTests {
         #expect(schema(.autoRecordStartDelay) == .number(auto.startDelay))
         #expect(schema(.autoRecordMaxDuration) == .number(auto.maxDuration / 60))
         #expect(schema(.autoRecordCalendar) == .flag(auto.calendar))
+        #expect(schema(.autoRecordAskToRecord) == .flag(true))
         #expect(schema(.offlineEchoCancellation) == .flag(Config.offlineEchoCancellation()))
         #expect(schema(.keepAudio) == .flag(Config.keepAudio()))
         #expect(schema(.transcriptionEngine) == .string(Config.transcriptionEngine()))

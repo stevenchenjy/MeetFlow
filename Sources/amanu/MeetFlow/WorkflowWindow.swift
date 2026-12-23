@@ -25,18 +25,20 @@ private typealias FormObservation<Value: ObservableObject> = SwiftUI.ObservedObj
 /// Changes to this draft stay local to the current window until Save.
 @MainActor
 final class WorkflowRecordingMode: ObservableObject {
-    @Published var automatic = Config.autoRecord().enabled
+    @Published var askToRecord = Config.meetingWatchSettings().enabled
     @Published var notes = Config.summary().enabled
     @Published var autoScenes = Config.autoScenesEnabled()
 
-    func requestAutomatic() { automatic = true }
+    func requestAutomatic() { askToRecord = true }
 
     // No other preferences are written, including the saved application list.
     func saveSwitches(screenAccess: Bool = false) -> Bool {
         let includeScenes = notes && autoScenes
         guard !includeScenes || screenAccess else { return false }
         var changes: [(Config.Key, Any?)] = []
-        if automatic != Config.autoRecord().enabled { changes.append((.autoRecordEnabled, automatic)) }
+        if askToRecord != Config.meetingWatchSettings().enabled {
+            changes.append((.autoRecordAskToRecord, askToRecord))
+        }
         let changedNotes = notes != Config.summary().enabled
         if changedNotes { changes.append((.summaryEnabled, notes)) }
         // Persist both choices together. Turning notes back on must never
@@ -135,11 +137,10 @@ struct WorkflowView: View {
                 : "Allow screen recording before saving, or turn off screen capture."
         }
         if microphone != .granted { return "Allow microphone access to record your voice." }
-        if !systemOK && mode.automatic { return "Play the test tone before enabling automatic recording." }
-        if (mode.automatic || (mode.notes && mode.autoScenes)) && meetSelected && !accessibility {
-            return "For automatic detection in Google Meet, click Request access."
+        if (mode.askToRecord || (mode.notes && mode.autoScenes)) && meetSelected && !accessibility {
+            return "To detect Google Meet calls and shares, click Request access."
         }
-        return mode.automatic ? "Save to start watching for calls." : "Choose Record now in the main window to start manually."
+        return mode.askToRecord ? "MeetFlow will ask when a meeting starts." : "Choose Record now in the main window to start manually."
     }
 
     private var options: some View {
@@ -173,7 +174,7 @@ struct WorkflowView: View {
                     Button("Settings") { SetupPermissions.openSettings(.systemAudio) }
                     Button("Play test tone") { testAudio() }.disabled(busy)
                 }
-                detail("Pause playback first. The test briefly records system sound and deletes the file. Manual starts can skip it.")
+                detail("Optional test. Pause playback first. MeetFlow briefly records system audio and deletes the test file.")
                 if meetSelected {
                     Divider()
                     HStack {
@@ -191,13 +192,13 @@ struct WorkflowView: View {
                             }
                         }
                     }
-                    detail("Automatic calls and screen shares need Accessibility and a visible Meet tab, even for shares during manual recordings. Other Chrome tabs may be audible.")
+                    detail("Meet prompts and slides need Accessibility and a visible Meet tab. Other Chrome tabs may be audible.")
                 }
             }
             card {
-                Toggle("Record meetings automatically", isOn: $mode.automatic)
+                Toggle("Ask to record meetings", isOn: $mode.askToRecord)
                     .font(.headline).toggleStyle(.switch)
-                detail("Get consent first. Your mic can still record when muted in a call.")
+                detail("Choose Record or Skip for each call. Recording stops when the meeting ends. Get consent first. Your mic can still record while muted in the call.")
                 Divider()
                 Toggle("Generate English notes with Codex", isOn: $mode.notes)
                     .font(.headline).toggleStyle(.switch)
@@ -247,7 +248,7 @@ struct WorkflowView: View {
             }
         }
         .padding(.horizontal, 20).padding(.vertical, 15)
-        .onChange(of: mode.automatic) { _, _ in if !busy { note = "" } }
+        .onChange(of: mode.askToRecord) { _, _ in if !busy { note = "" } }
         .onChange(of: mode.notes) { _, enabled in
             if !enabled { mode.autoScenes = false }
             if !busy { note = "" }
@@ -293,15 +294,10 @@ struct WorkflowView: View {
                 note = "Request Accessibility access to detect screen shares in Google Meet."; return
             }
         }
-        if mode.automatic {
+        if mode.askToRecord {
             let selected = Config.autoRecord().callApps
             guard MeetFlowProfile.sources.contains(where: { selected.contains($0.1) }) else {
                 note = "No supported meeting apps in config.json. Check your saved app list."; return
-            }
-            guard microphone == .granted else { note = "Allow microphone access before saving."; return }
-            guard systemOK else { note = "Click Play test tone before saving."; return }
-            guard selected != [GoogleMeetMonitor.bundleID] || accessibility else {
-                note = "Request access for Google Meet or turn off automatic recording."; return
             }
         }
         guard mode.saveSwitches(screenAccess: screenAccess) else { note = "Could not save. Check the configuration file and permissions."; return }

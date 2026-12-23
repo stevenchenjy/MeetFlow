@@ -14,8 +14,8 @@ import Foundation
 /// hard duration ceiling. mygranola shipped without the first one and produced
 /// three back-to-back recordings totalling about fifteen hours in one night.
 ///
-/// Manual recordings are never touched: if you pressed the button, only you
-/// decide when it stops.
+/// In the upstream workflow manual recordings are left alone. MeetFlow uses
+/// its own explicit approval and end detection path inside this same timer.
 /// What the controller needs to know about the recording in progress. A
 /// protocol so the stop rules can be run against a recording with no audio
 /// behind it — they are where an automatic recording either ends too early or
@@ -60,6 +60,7 @@ final class AutoRecordController {
     /// Asks the owner for state and tells it what to do. Kept as callbacks so
     /// this type holds no session of its own — there is exactly one recorder,
     /// and it lives in AppController.
+    let meetingWatch: MeetingWatch?
     var currentSession: (() -> AutoRecordedSession?)?
     /// Returns whether a recording actually started. A refusal is not rare —
     /// a microphone another app has exclusively, a tap the system will not
@@ -168,6 +169,7 @@ final class AutoRecordController {
     init(
         settings: Config.AutoRecordSettings,
         calendar: MeetingCalendar?,
+        meetingWatch: MeetingWatch? = nil,
         loadSettings: @escaping () -> Config.AutoRecordSettings = Config.autoRecord,
         saveEnabled: @escaping (Bool) -> Bool = AutoRecordController.writeEnabled,
         canStartRecording: @escaping () -> Bool = { true },
@@ -176,6 +178,7 @@ final class AutoRecordController {
         },
         now: @escaping () -> Date = Date.init
     ) {
+        self.meetingWatch = meetingWatch
         self.enabled = settings.enabled
         self.calendar = calendar
         self.loadSettings = loadSettings
@@ -200,6 +203,7 @@ final class AutoRecordController {
     }
 
     func stop() {
+        meetingWatch?.cancelInvitation()
         timer?.invalidate()
         timer = nil
     }
@@ -230,6 +234,12 @@ final class AutoRecordController {
         // was off must be held for the full delay again before it counts.
         micActiveSince = nil
         startFailures = 0
+        if !newValue, let meetingWatch {
+            // The switch controls invitations, never a recording in progress.
+            meetingWatch.cancelInvitation()
+            lastDecision = "Meeting prompts off"
+            return
+        }
         if !newValue {
             // The disabled loop no longer evaluates call end. End an automatic
             // session now, including a paused one, while keeping manual control.
@@ -249,7 +259,12 @@ final class AutoRecordController {
     // MARK: - what the user did
 
     /// The user started a recording by hand — don't treat it as ours.
-    func noteManualStart() {
+    func noteManualStart(family: String? = nil) {
+        if let meetingWatch, let family {
+            meetingWatch.begin(family, mic: checkMic(loadSettings()))
+            phase = .recording
+            return
+        }
         currentEventEnd = nil
         phase = .watching
     }
@@ -258,6 +273,7 @@ final class AutoRecordController {
     /// don't want it recorded; stay out of the way until that call actually
     /// ends, and consider the current calendar event dealt with.
     func noteManualStop() {
+        meetingWatch?.end()
         phase = .standingDown(.manualStop)
         micActiveSince = nil
         currentEventEnd = nil
@@ -271,6 +287,7 @@ final class AutoRecordController {
     /// from before would otherwise read the sleep as the mic being held, and
     /// start a recording on the first tick after wake.
     func noteSystemSleep() {
+        meetingWatch?.reset()
         micActiveSince = nil
         micIdleSince = nil
     }
@@ -290,6 +307,42 @@ final class AutoRecordController {
             lastDecision = localised(
                 "stopped at the duration ceiling", "остановила на пределе длительности")
             stop("max-duration")
+            return
+        }
+
+        if let meetingWatch {
+            let session = currentSession?()
+            guard enabled || session != nil else {
+                meetingWatch.cancelInvitation()
+                lastDecision = "Meeting prompts off"
+                return
+            }
+            // Settings or a profile reload must not change the source we are tracking.
+            var monitoring = settings
+            if let family = meetingWatch.recordedFamily {
+                monitoring.callApps = [family]
+            }
+            let signal = checkMic(monitoring)
+            let action = meetingWatch.poll(signal, settings: settings, now: now, session: session,
+                                           mayAsk: session == nil && canStartRecording())
+            lastDecision = meetingWatch.status
+            phase = session == nil ? .watching : .recording
+            switch action {
+            case .none: break
+            case .start(let family, let name):
+                // An explicit Record click is manual consent. Keep even a very
+                // short call, and never retry a refused start unattended.
+                let context = MeetingContext(app: name, appFamilies: [family])
+                if startRecording?(.manual, context) == true {
+                    meetingWatch.begin(family, mic: signal)
+                    phase = .recording
+                } else {
+                    lastDecision = "Couldn’t start. Use Record now to try again."
+                }
+            case .stop:
+                lastDecision = "Call ended"
+                stop("call-ended")
+            }
             return
         }
 
@@ -587,6 +640,7 @@ final class AutoRecordController {
     /// the loop stands down until the mic is let go; after the others the call
     /// is over and the next one may start as soon as it begins.
     private func stop(_ reason: String) {
+        meetingWatch?.end(rearm: reason == "call-ended")
         stopRecording?(reason)
         observedSession = nil
         currentEventEnd = nil

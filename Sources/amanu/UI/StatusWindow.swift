@@ -436,7 +436,7 @@ final class StatusWindow {
         notesStatus = summary.enabled
             ? (summary.language ?? "English") + " Codex notes"
             : "Local transcript only"
-        showOutput(auto: Config.autoRecord().enabled)
+        showOutput(auto: Config.meetingWatchSettings().enabled)
         let previous = manualSource
         let enabled = Set(Config.autoRecord().callApps)
         sourcePicker.removeAllItems()
@@ -452,15 +452,16 @@ final class StatusWindow {
     }
 
     private func showOutput(auto: Bool) {
-        let text = (auto ? "Auto-record on" : "Auto-record off") + "   ·   " + notesStatus
+        let text = (auto ? "Ask before recording" : "Meeting prompts off") + "   ·   " + notesStatus
         if outputDetail.stringValue != text { outputDetail.stringValue = text }
     }
 
-    func setActiveSource(_ family: String?, automatic: Bool) {
+    func setActiveSource(_ family: String?, automatic: Bool, status: String? = nil) {
         guard usesMeetFlow else { return }
         let app = MeetFlowProfile.sources.first { $0.1 == family }?.0 ?? "Call"
         let name = family == GoogleMeetMonitor.bundleID ? "Chrome" : app
-        activeSource.stringValue = name + (automatic ? "  ·  Automatic" : "  ·  Stop manually")
+        let label = name + "  ·  " + (status ?? (automatic ? "Auto-stop on" : "Checking for call end"))
+        if activeSource.stringValue != label { activeSource.stringValue = label }
     }
 
     func refreshAccess() {
@@ -483,9 +484,9 @@ final class StatusWindow {
 
     private func updateSourceHelp() {
         if manualSource == GoogleMeetMonitor.bundleID {
-            sourceHelp.stringValue = "Records your mic and all audible Chrome tabs. Stop recording when you leave."
+            sourceHelp.stringValue = "All audible Chrome tabs are included. Keep the Meet tab visible for auto-stop."
         } else if manualSource != nil {
-            sourceHelp.stringValue = "Records your mic and the selected app. Stop recording when you leave."
+            sourceHelp.stringValue = "Records your mic and this app. Auto-stop starts when call audio connects."
         } else if sourcePicker.itemArray.contains(where: {
             ($0.representedObject as? String) == GoogleMeetMonitor.bundleID
         }) {
@@ -513,7 +514,7 @@ final class StatusWindow {
         bringToFront()
         let alert = NSAlert()
         alert.messageText = "Google Meet in a floating window?"
-        alert.informativeText = "MeetFlow couldn’t verify the call. You can record your microphone and all audible Chrome tabs. Get everyone’s consent and silence other tabs first. Stop recording manually when you leave."
+        alert.informativeText = "MeetFlow couldn’t verify the call. You can record your microphone and all audible Chrome tabs. Get everyone’s consent and silence other tabs first. If other tabs stay audible, stop manually when you leave."
         alert.addButton(withTitle: "Cancel")
         alert.addButton(withTitle: "Record Chrome")
         alert.beginSheetModal(for: panel) { result in

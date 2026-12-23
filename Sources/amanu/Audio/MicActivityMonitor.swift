@@ -86,6 +86,11 @@ enum MicActivityMonitor {
         var allHolders: [String]
         /// Only set when a permitted Chrome audio client is active.
         var meetStatus: GoogleMeetMonitor.Status?
+        var meetRoom: Int?
+        var available = true
+        // An output stream alone never triggers an invitation. It can keep
+        // a call alive while its microphone is muted or disconnected.
+        var outputFamilies: Set<String> = []
     }
 
     /// - Parameters:
@@ -100,16 +105,18 @@ enum MicActivityMonitor {
             // anyone else's, and a monitor that mistakes itself for a meeting
             // is worse than no monitor. Auto-record simply stays off.
             GoogleMeetMonitor.invalidate()
-            return Result(active: false, names: [], families: [], allHolders: [])
+            return Result(active: false, names: [], families: [], allHolders: [], available: false)
         }
 
         let needsMeet = processes.contains {
             chrome($0) && eligible($0, apps: callApps, ignoring: ignoring)
         }
         if !needsMeet { GoogleMeetMonitor.invalidate() }
-        return evaluate(
-            processes: processes, callApps: callApps, ignoring: ignoring,
-            meetStatus: needsMeet ? GoogleMeetMonitor.status() : .unverified)
+        let meet = needsMeet ? GoogleMeetMonitor.observation() : nil
+        var result = evaluate(processes: processes, callApps: callApps, ignoring: ignoring,
+                              meetStatus: meet?.status ?? .unverified)
+        result.meetRoom = meet?.room
+        return result
     }
 
     /// The judgement itself, over a given list of processes — the same rule,
@@ -145,7 +152,8 @@ enum MicActivityMonitor {
             names: names,
             families: families,
             allHolders: processes.filter(\.runningInput).map(\.name),
-            meetStatus: browser
-        )
+            meetStatus: browser,
+            outputFamilies: Set(AudioProcesses.matching(families: callApps, in: processes)
+                .filter(\.runningOutput).compactMap { AudioProcesses.family(of: $0, knownApps: callApps) }))
     }
 }

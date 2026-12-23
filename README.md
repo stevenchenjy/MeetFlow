@@ -4,9 +4,17 @@ A local menu-bar app that detects calls, records your microphone and the meeting
 
 **[Set up the workflow](WORKFLOW.md)** · **[Check the validation results](VALIDATION.md)** · **[Review the defaults](Sources/amanu/MeetFlow/MeetFlowProfile.swift)**
 
+## Record only after approval
+
+**Ask to record meetings** is on by default. Once MeetFlow has microphone access, it waits for about three seconds of activity from one meeting app, then shows a small prompt. **Record** starts capture after a fresh check. **Skip** or no reply within one minute leaves the call unrecorded. You can still start manually later. A previous unattended recording setting cannot bypass this prompt.
+
+<img src="docs/meeting-prompt.png" width="342" alt="MeetFlow asks whether to record a Google Meet call with Skip and Record buttons">
+
+Both prompted and manual recordings watch for the meeting to end. There is a 15-second reconnect window, followed by local transcription and optional Codex minutes. A switch to a different verified Meet room stops the previous recording immediately. [End detection and limits](WORKFLOW.md#after-a-call).
+
 ## Google Meet in a floating window
 
-If prompted, click **Allow microphone** and approve the macOS request. Choose **Google Meet / Chrome** under **Audio source** in the main window and press **Record now**. Confirm the red timer, then stop manually when you leave. This path can record a floating call without browser Accessibility. The recorder can pick up all audible Chrome tabs, so silence other playback first.
+If prompted, click **Allow microphone** and approve the macOS request. Choose **Google Meet / Chrome** under **Audio source** in the main window and press **Record now**. Confirm the red timer. Auto-stop waits for Chrome audio to disconnect if the room cannot be verified. Stop manually if other tabs keep it active. This path can record a floating call without browser Accessibility. The recorder can pick up all audible Chrome tabs, so silence other playback first.
 
 ## Include key slides
 
@@ -20,15 +28,15 @@ During a recording, use **Live transcript** and the **Open** or **Hide** button.
 
 ## First use
 
-Open **MeetFlow-0.1.4.app** in Finder after leaving any previous version. The ZIP contains the same build named MeetFlow.app. Choose its permanent location before granting permissions. A second copy is packaged in **MeetFlow-mac-arm64.zip**. For a clean installation outside a synced Documents folder, extract that ZIP in a local folder and place the app in Applications. Use just one copy. This build includes Whisper. A separate install of Amanu or Python is unnecessary to run it.
+Open **MeetFlow-0.1.5.app** once previous recordings and processing are finished and the older copy has quit. If building from the source here, use the [build instructions](#cli-and-development) to produce **dist/MeetFlow.app**. Choose a permanent location before granting permissions and run one copy at a time.
 
-1. Click **Setup** (⌘,), grant microphone access and run **Play test tone**. Pause other playback during this short, system-wide test. For automatic Google Meet detection in Chrome, enable Accessibility and keep the call visible in its own window.
-2. Get meeting participants’ consent, then enable **Record meetings automatically**. Optionally select **Open at login**. For a manual start, choose a client in Audio source or use Detect call.
+1. Click **Setup** (⌘,) and grant microphone access. **Play test tone** is optional. For Google Meet in Chrome, enable Accessibility and keep the call visible in its own window.
+2. Leave **Ask to record meetings** on. Optionally select **Open at login**. For a manual start, choose a client in Audio source or use Detect call.
 3. For automatic English notes, check that `codex login status` says `Logged in using ChatGPT`. Enable **Generate English notes with Codex**, then click **Save**. Leave notes off for local-only transcription.
 
-Recording, notes and automatic screen context start off. The app does not notify other participants. Run a short, consented test with headphones in each client before using it for an important meeting.
+Recording always requires a click. Codex notes and automatic screen context are off on a fresh profile. The app does not notify other participants. Run a short, consented test with headphones in each client before using it for an important meeting.
 
-| Client | Evidence for automatic start | Practical limit |
+| Client | Evidence for a prompt | Practical limit |
 | --- | --- | --- |
 | Zoom desktop | A matching Zoom process using the mic | An audio test can resemble a meeting |
 | Lark desktop | Lark or a matching helper using the mic | Voice messages can resemble calls |
@@ -49,7 +57,7 @@ By default only audio is captured. Automatic scenes require one-time setup. The 
 From this repository, with the supplied app in the parent folder, run the following to inspect the workflow or import a file. The report never starts the recorder. The last line sends text to Codex and requires the notes switch to be on.
 
 ```sh
-bin="../MeetFlow-0.1.4.app/Contents/MacOS/MeetFlow"
+bin="../MeetFlow-0.1.5.app/Contents/MacOS/MeetFlow"
 "$bin" workflow
 "$bin" sessions --help
 "$bin" transcribe --save-to-recordings ./example.m4a
@@ -61,11 +69,12 @@ With the GUI running, `"$bin" record start` and `"$bin" record stop` ask that co
 To rebuild locally on an Apple Silicon Mac, use Swift 6 with the macOS SDK, Python 3 and network access to resolve the pinned dependencies. From this repository run the following.
 
 ```sh
-swift test --disable-automatic-resolution -j 4
-python3 scripts/build-meetflow.py --model ../MeetFlow-0.1.4.app/Contents/Resources/Models/ggml-large-v3-turbo-q5_0.bin
+swift package resolve
+swift test --disable-automatic-resolution -j 3 --no-parallel
+python3 scripts/build-meetflow.py
 ```
 
-The result is `dist/MeetFlow.app`. To create a smaller build, omit `--model` and download Whisper within the workflow panel. The [model manifest](Sources/amanu/Transcription/WhisperModelStore.swift) pins the download URL, byte length and SHA-256. The script signs locally and verifies the bundle. This is a personal build without Apple notarization. Rebuilding can require a fresh permission grant.
+The result is `dist/MeetFlow.app`. Download Whisper within Setup or pass `--model /path/to/ggml-large-v3-turbo-q5_0.bin` to the build script to bundle a verified local copy. The [model manifest](Sources/amanu/Transcription/WhisperModelStore.swift) pins the download URL, byte length and SHA-256. The script signs locally and verifies the bundle. This is a personal build without Apple notarization. Rebuilding can require a fresh permission grant.
 
 ## Lineage
 

@@ -637,4 +637,6 @@ licenses are listed in [third-party notices](THIRD-PARTY-NOTICES.md).
 
 ## MeetFlow extension
 
+MeetFlow checks `auto_record.ask_to_record` (default true) to ask before recording a detected call. Only clicking Record starts capture. MeetFlow leaves the older `auto_record.enabled` setting unchanged.
+
 The local fork adds `summary.auto_scenes` (default false). It requires explicit consent, enabled Codex notes and macOS screen recording access. See [the MeetFlow guide](WORKFLOW.md) for scope and controls.

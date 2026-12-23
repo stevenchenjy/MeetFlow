@@ -45,6 +45,7 @@ extension Config {
         case speakerNamesBackend = "speaker_names.backend"
         case speakerNamesModel = "speaker_names.model"
         case autoRecordEnabled = "auto_record.enabled"
+        case autoRecordAskToRecord = "auto_record.ask_to_record"
         case autoRecordMicActivity = "auto_record.mic_activity"
         case autoRecordCalendar = "auto_record.calendar"
         case autoRecordStartDelay = "auto_record.start_delay_seconds"

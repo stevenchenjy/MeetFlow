@@ -257,6 +257,7 @@ final class AppController {
     private let menuBar = MenuBarController(visible: Config.menuBarIcon())
     private let window = StatusWindow()
     private var screen: MeetingScreen?
+    private lazy var meetingPrompt = MeetingPrompt()
     /// Built on first use. It is thirty-odd controls, and amanu spends nearly
     /// all of its life recording rather than being configured.
     private lazy var settings: SettingsWindow = {
@@ -374,13 +375,19 @@ final class AppController {
         self.followsConfiguredRoot = followsConfiguredRoot
         mediaImport = MediaImportCoordinator(root: root)
 
-        let settings = Config.autoRecord()
+        let settings = Config.meetingWatchSettings()
         // The calendar is worth reading for names even when it isn't a
         // trigger: "Integration sync (zoom.us)" beats "20:39" in a folder list
         // whether or not the event is what started the recording.
         calendar = (Config.useCalendar() || settings.calendar) ? CalendarWatcher() : nil
         self.autoRecord = watcher ?? AutoRecordController(
             settings: settings, calendar: calendar,
+            meetingWatch: Home.current.usesMeetFlow ? MeetingWatch() : nil,
+            loadSettings: Config.meetingWatchSettings,
+            saveEnabled: { on in
+                if Home.current.usesMeetFlow { return Config.update(changes: [(.autoRecordAskToRecord, on)]) }
+                return AutoRecordController.writeEnabled(on)
+            },
             canStartRecording: { SetupPermissions.microphone() == .granted })
         sweeps = SweepScheduler(
             waitForQueue: { [transcription] in await transcription.waitUntilIdle() },
@@ -421,6 +428,10 @@ final class AppController {
         window.updateLivePreference(enabled: Config.liveTranscriptionEnabled())
         if Config.showWindowAtLaunch(), !SetupState.isPending { window.show() }
 
+        autoRecord.meetingWatch?.ask = { [weak self] name, answer in
+            self?.meetingPrompt.show(appName: name, respond: answer)
+        }
+        autoRecord.meetingWatch?.dismiss = { [weak self] in self?.meetingPrompt.dismiss() }
         autoRecord.currentSession = { [weak self] in self?.session }
         autoRecord.startRecording = { [weak self] trigger, context in
             self?.startSession(trigger: trigger, context: context) ?? false
@@ -668,6 +679,7 @@ final class AppController {
     func finishForTermination() {
         // `applicationShouldTerminate` normally waits for this cancellation.
         // Keep the request here too for shutdown paths that skip that hook.
+        autoRecord.stop()
         mediaImportTask?.cancel()
         Task { [mediaImport] in await mediaImport.cancel() }
         stopSession(reason: "app-quit")
@@ -739,7 +751,7 @@ final class AppController {
         switch plan {
         case .start(let family, let name):
             let context = MeetingContext(meeting: calendar?.bestMatch(for: Date()), app: name, appFamilies: [family])
-            if startSession(trigger: .manual, context: context) { autoRecord.noteManualStart() }
+            if startSession(trigger: .manual, context: context) { autoRecord.noteManualStart(family: family) }
         case .verifyChrome:
             window.showRecordingHint("Checking Google Meet…")
             pendingManualMeet = Task { [weak self] in
@@ -794,16 +806,8 @@ final class AppController {
         tick()
     }
 
-    /// The menu's and the status window's switch. It writes
-    /// `auto_record.enabled` like every other surface does, so the answer
-    /// survives a relaunch and Settings shows the same thing.
+    /// In MeetFlow this switch only controls invitations.
     private func toggleAutoRecord() {
-        if Home.current.usesMeetFlow, !autoRecord.enabled {
-            showAutoRecord()
-            NSApp.activate(ignoringOtherApps: true)
-            workflowWindow.show(requestAutomatic: true)
-            return
-        }
         autoRecord.setEnabled(!autoRecord.enabled)
         showAutoRecord()
     }
@@ -1047,6 +1051,7 @@ final class AppController {
             "○ stopped (\(reason)) · \(Self.format(duration)) · \(session.dir.path)\n".utf8
         ))
         self.session = nil
+        autoRecord.meetingWatch?.end()
         window.showRecordingHint(nil)
         present(.idle, elapsed: nil)
         adoptPendingRoot()
@@ -1086,6 +1091,10 @@ final class AppController {
         // manifest is kept, and the next launch's recovery finishes it and
         // hands it to the queue.
         let queue = finished ? transcription : nil
+        if finished, reason == "call-ended", Home.current.usesMeetFlow {
+            notifyUser(title: "MeetFlow · Meeting ended",
+                       body: "Recording saved. Preparing your transcript.", opening: dir)
+        }
         if !finished {
             FileHandle.standardError.write(Data(
                 ("not queued: \(dir.lastPathComponent) has no meta.json yet — recovery "
@@ -1266,6 +1275,9 @@ final class AppController {
         menuBar.updateAutoRecord(enabled: autoRecord.enabled, decision: decision)
         window.updateAutoRecord(enabled: autoRecord.enabled, decision: decision)
         guard let session else { return }
+        if let watch = autoRecord.meetingWatch {
+            window.setActiveSource(session.context.appFamilies.first, automatic: true, status: watch.sourceStatus)
+        }
         if screen != nil && PostProcessor.Policy.summaryOptIn != true {
             screen?.finish(discard: true)
             screen = nil

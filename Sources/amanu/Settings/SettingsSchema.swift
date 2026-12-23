@@ -223,6 +223,11 @@ enum SettingsSchema {
                       "Start and stop on their own when a call begins and ends.",
                       "Запись начинается и заканчивается сама, вместе со звонком."),
                   .toggle, default: true, askedInSetup: true),
+            Entry(["auto_record", "ask_to_record"],
+                  localised("Ask to record meetings", "Спрашивать о записи встречи"),
+                  localised("MeetFlow asks before recording and stops when the call ends.",
+                            "MeetFlow спрашивает перед записью и останавливает её по завершении звонка."),
+                  .toggle, default: true, askedInSetup: true),
             Entry(["auto_record", "mic_activity"],
                   localised("Start when a call app takes the mic", "Начинать по микрофону"),
                   localised(

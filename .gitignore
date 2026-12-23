@@ -5,3 +5,20 @@
 .superpowers/
 dist/
 .env.asc
+
+# Keep local meetings, models and per-device credentials out of source control.
+Recordings/
+.meetflow-scenes.json
+.recording.json
+*.m4a
+*.wav
+*.aiff
+*.mov
+*.mp4
+*.mlmodelc/
+ggml-*.bin
+*.app/
+*.zip
+.env
+.env.local
+__pycache__/

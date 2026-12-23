@@ -6,31 +6,53 @@ import Testing
 
 @MainActor
 struct WorkflowNavigationTests {
-    @Test("An automatic recording request is a draft and saving preserves personal preferences")
+    @Test("Asking to record is a draft and saving preserves personal preferences")
     func setupDraft() throws {
         let home = Home.consentFixture()
         defer { try? FileManager.default.removeItem(at: home.url) }
         try Home.$scoped.withValue(home) {
             try home.writeConfig([
-                "auto_record": ["apps": ["us.zoom."]],
+                "auto_record": ["apps": ["us.zoom."], "ask_to_record": false],
                 "transcription": ["local_diarization": true],
                 "summary": ["enabled": true, "language": "English"]
             ])
             let mode = WorkflowRecordingMode()
-            #expect(!mode.automatic)
+            #expect(!mode.askToRecord)
             #expect(mode.notes)
             mode.notes = false
             mode.requestAutomatic()
-            #expect(mode.automatic)
+            #expect(mode.askToRecord)
             #expect(!mode.notes)
             #expect(!Config.autoRecord().enabled)
+            #expect(!Config.meetingWatchSettings().enabled)
             #expect(Config.summary().enabled)
             #expect(mode.saveSwitches())
-            #expect(Config.autoRecord().enabled)
+            #expect(Config.meetingWatchSettings().enabled)
+            #expect(!Config.autoRecord().enabled)
+            let saved = try JSONSerialization.jsonObject(with: Data(contentsOf: home.configFile)) as? [String: Any]
+            let auto = try #require(saved?["auto_record"] as? [String: Any])
+            #expect(auto["enabled"] == nil)
+            #expect(auto["ask_to_record"] as? Bool == true)
             #expect(!Config.summary().enabled)
             #expect(Config.autoRecord().callApps == ["us.zoom."])
             #expect(Config.transcriptionLocalDiarization())
             #expect(Config.summary().language == "English")
+        }
+    }
+
+    @Test("Turning prompts off preserves the previous app’s recording choice")
+    func disablePrompts() throws {
+        let home = Home.consentFixture()
+        defer { try? FileManager.default.removeItem(at: home.url) }
+        try Home.$scoped.withValue(home) {
+            try home.writeConfig(["auto_record": ["enabled": true, "apps": [GoogleMeetMonitor.bundleID]]])
+            let draft = WorkflowRecordingMode()
+            #expect(draft.askToRecord)
+            draft.askToRecord = false
+            #expect(draft.saveSwitches())
+            #expect(!Config.meetingWatchSettings().enabled)
+            #expect(!WorkflowRecordingMode().askToRecord)
+            #expect(Config.autoRecord().enabled)
         }
     }
 

@@ -42,6 +42,7 @@ def verify(home):
     subprocess.run(["codesign", "--verify", "--deep", app], check=True)
     workflow = json.loads(invoke("workflow"))
     print(json.dumps(workflow, indent=2), flush=True)
+    require(workflow["ask_to_record"] is True, "First run should ask before recording")
     require(not workflow["auto_record"] and not workflow["summary_enabled"], "First run must be opt-in")
     require(workflow["auto_scenes"] is False, "Automatic scenes must be opt-in")
     require(workflow["audio"] == "app" and workflow["language"] == "English", "Unexpected workflow")

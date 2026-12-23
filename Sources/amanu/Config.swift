@@ -396,13 +396,23 @@ enum Config {
     }
 
     static func autoRecord() -> AutoRecordSettings {
+        recordingSettings(activation: .autoRecordEnabled)
+    }
+
+    /// A prompt is never permission for unattended recording. Keep this
+    /// preference separate from the switch read by earlier MeetFlow builds.
+    static func meetingWatchSettings() -> AutoRecordSettings {
+        recordingSettings(activation: Home.current.usesMeetFlow ? .autoRecordAskToRecord : .autoRecordEnabled)
+    }
+
+    private static func recordingSettings(activation: Key) -> AutoRecordSettings {
         let json = load()
         var settings = AutoRecordSettings()
         // On by default, and a recording nobody asked for is the one wrong
         // that cannot be taken back: while the file has never been readable,
         // the switch is taken to be off. The backstops still apply to a
         // recording started by hand.
-        settings.enabled = flag(.autoRecordEnabled, in: json)
+        settings.enabled = flag(activation, in: json)
             && (Home.current.usesMeetFlow ? unreadableReason == nil : !settingsUnknown)
         settings.micActivity = flag(.autoRecordMicActivity, in: json)
         settings.calendar = flag(.autoRecordCalendar, in: json)

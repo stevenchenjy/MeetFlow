@@ -94,7 +94,8 @@ final class MenuBarController {
         menu.addItem(.separator())
 
         autoRecordItem = NSMenuItem(
-            title: localised("Record meetings automatically", "Записывать встречи автоматически"),
+            title: Home.current.usesMeetFlow ? "Ask to record meetings"
+                : localised("Record meetings automatically", "Записывать встречи автоматически"),
             action: #selector(autoRecordClicked),
             keyEquivalent: ""
         )

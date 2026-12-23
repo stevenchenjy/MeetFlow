@@ -10,6 +10,7 @@ struct MeetFlowProfileTests {
         Home.$scoped.withValue(home) {
             #expect(Home.current.configFile.path.hasSuffix("/.config/meetflow/config.json"))
             #expect(Home.current.defaultRecordings.path.hasSuffix("/Recordings/MeetFlow"))
+            #expect(Config.meetingWatchSettings().enabled)
             #expect(!Config.autoRecord().enabled)
             #expect(!Config.summary().enabled)
             #expect(Config.summary().language == "English")
@@ -20,6 +21,45 @@ struct MeetFlowProfileTests {
             #expect(Config.keepAudio())
             #expect(Config.systemAudioScope() == "app")
             #expect(!AnalyticsIdentity.isEnabled())
+        }
+    }
+
+    @Test("Meeting prompts remain independent of the older automatic recording flag")
+    func watchOnly() throws {
+        let home = Home.consentFixture()
+        defer { try? FileManager.default.removeItem(at: home.url) }
+        try Home.$scoped.withValue(home) {
+            for legacy in [false, true] {
+                try home.writeConfig(["auto_record": ["enabled": legacy, "apps": ["us.zoom."]]])
+                let rule = Config.meetingWatchSettings()
+                #expect(rule.enabled)
+                #expect(rule.callApps == ["us.zoom."])
+                #expect(rule.startDelay == 3)
+                #expect(rule.stopDelay == 15)
+                #expect(rule.micActivity)
+                #expect(!rule.calendar)
+                #expect(Config.update(changes: [(.autoRecordAskToRecord, false)]))
+                #expect(!Config.meetingWatchSettings().enabled)
+                #expect(Config.autoRecord().enabled == legacy)
+            }
+        }
+    }
+
+    @Test("The meeting watcher stays off for an invalid selection or prompt preference")
+    func invalidWatchSettings() throws {
+        let home = Home.consentFixture()
+        defer { try? FileManager.default.removeItem(at: home.url) }
+        try Home.$scoped.withValue(home) {
+            for value: Any in [1, "true", NSNull()] as [Any] {
+                try home.writeConfig(["auto_record": ["ask_to_record": value]])
+                #expect(!Config.meetingWatchSettings().enabled)
+            }
+            for value: Any in [[String](), ["org.other"], "us.zoom.", NSNull()] as [Any] {
+                try home.writeConfig(["auto_record": ["ask_to_record": true, "apps": value]])
+                #expect(!Config.meetingWatchSettings().enabled)
+            }
+            try home.writeConfig(["auto_record": true])
+            #expect(!Config.meetingWatchSettings().enabled)
         }
     }
 
@@ -76,8 +116,10 @@ struct MeetFlowProfileTests {
         try Home.$scoped.withValue(home) {
             #expect(Config.update(changes: [(.autoRecordEnabled, true)]))
             #expect(Config.autoRecord().enabled)
+            #expect(Config.meetingWatchSettings().enabled)
             try Data("{".utf8).write(to: home.configFile)
             #expect(!Config.autoRecord().enabled)
+            #expect(!Config.meetingWatchSettings().enabled)
         }
     }
 

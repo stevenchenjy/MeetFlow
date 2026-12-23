@@ -46,7 +46,8 @@ enum GoogleMeetMonitor {
         var generation = 0
         var checking = false
         var checkedAt = Date.distantPast
-        var inCall = false
+        // Process-local hash only. Never persist the room URL or identifier.
+        var room: Int?
     }
     private static let state = OSAllocatedUnfairLock(initialState: ScanState())
 
@@ -58,15 +59,15 @@ enum GoogleMeetMonitor {
         }
     }
 
-    static func status() -> Status {
+    static func observation() -> (status: Status, room: Int?) {
         guard MeetAccessibility.check() else {
             invalidate()
-            return .needsAccessibility
+            return (.needsAccessibility, nil)
         }
         guard let pid = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
             .first?.processIdentifier else {
             invalidate()
-            return .unverified
+            return (.unverified, nil)
         }
         let now = Date()
         return state.withLock { snapshot in
@@ -83,18 +84,19 @@ enum GoogleMeetMonitor {
                         guard generation == result.generation else { return }
                         result.checking = false
                         result.checkedAt = now
-                        result.inCall = verified
+                        result.room = verified
                     }
                 }
             }
-            return snapshot.inCall && (0...2).contains(age) ? .inCall : .unverified
+            guard let room = snapshot.room, (0...2).contains(age) else { return (.unverified, nil) }
+            return (.inCall, room)
         }
     }
 
-    private static func scan(pid: pid_t) -> Bool {
+    private static func scan(pid: pid_t) -> Int? {
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, 0.12)
-        return confirmsCall(
+        return confirmedRoom(
             windows: elements(app, kAXWindowsAttribute, limit: 12),
             roleOf: { element in
                 AXUIElementSetMessagingTimeout(element, 0.12)
@@ -118,24 +120,32 @@ enum GoogleMeetMonitor {
         windows: [Node], roleOf: (Node) -> String?, urlOf: (Node) -> URL?,
         isLeave: (Node) -> Bool, children: (Node, Int) -> [Node]
     ) -> Bool {
+        confirmedRoom(windows: windows, roleOf: roleOf, urlOf: urlOf, isLeave: isLeave,
+                      children: children) != nil
+    }
+
+    static func confirmedRoom<Node>(
+        windows: [Node], roleOf: (Node) -> String?, urlOf: (Node) -> URL?,
+        isLeave: (Node) -> Bool, children: (Node, Int) -> [Node]
+    ) -> Int? {
         let deadline = ContinuousClock.now.advanced(by: .milliseconds(650))
         // Search breadth first. A non-Meet page is a leaf. Never descend
         // into its content or use a button from one tab to validate another.
-        var queue = windows.map { (element: $0, inRoom: false) }
+        var queue = windows.map { (element: $0, room: Int?.none) }
         var index = 0
         while index < queue.count && index < 1400 && ContinuousClock.now < deadline {
             let item = queue[index]
             index += 1
             let element = item.element
             guard let role = roleOf(element) else { continue }
-            var inRoom = item.inRoom
+            var room = item.room
             if role == "AXWebArea" {
-                guard !inRoom, let url = urlOf(element), isRoom(url) else { continue }
-                inRoom = true
+                guard room == nil, let url = urlOf(element), isRoom(url) else { continue }
+                room = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")).hashValue
             } else if role == kAXButtonRole || role == kAXMenuButtonRole {
-                if inRoom && isLeave(element) { return true }
+                if let room, isLeave(element) { return room }
                 continue
-            } else if (!inRoom && role == kAXToolbarRole)
+            } else if (room == nil && role == kAXToolbarRole)
                         || [kAXStaticTextRole, kAXTextFieldRole, kAXTextAreaRole,
                             kAXImageRole, kAXMenuBarRole].contains(role) {
                 continue
@@ -143,10 +153,10 @@ enum GoogleMeetMonitor {
             let remaining = 1400 - queue.count
             if remaining > 0 {
                 queue.append(contentsOf: children(element, min(128, remaining))
-                    .map { ($0, inRoom) })
+                    .map { ($0, room) })
             }
         }
-        return false
+        return nil
     }
 
     private static func documentURL(_ element: AXUIElement) -> URL? {
