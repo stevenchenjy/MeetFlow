@@ -28,7 +28,7 @@ During a recording, use **Live transcript** and the **Open** or **Hide** button.
 
 ## First use
 
-Open **MeetFlow-0.1.5.app** once previous recordings and processing are finished and the older copy has quit. If building from the source here, use the [build instructions](#cli-and-development) to produce **dist/MeetFlow.app**. Choose a permanent location before granting permissions and run one copy at a time.
+Open **MeetFlow.app** (version 0.1.5) once previous recordings and processing are finished and the older copy has quit. If building from the source here, use the [build instructions](#cli-and-development) to produce **dist/MeetFlow.app**. Choose a permanent location before granting permissions and run one copy at a time.
 
 1. Click **Setup** (⌘,) and grant microphone access. **Play test tone** is optional. For Google Meet in Chrome, enable Accessibility and keep the call visible in its own window.
 2. Leave **Ask to record meetings** on. Optionally select **Open at login**. For a manual start, choose a client in Audio source or use Detect call.
@@ -57,7 +57,7 @@ By default only audio is captured. Automatic scenes require one-time setup. The 
 From this repository, with the supplied app in the parent folder, run the following to inspect the workflow or import a file. The report never starts the recorder. The last line sends text to Codex and requires the notes switch to be on.
 
 ```sh
-bin="../MeetFlow-0.1.5.app/Contents/MacOS/MeetFlow"
+bin="../MeetFlow.app/Contents/MacOS/MeetFlow"
 "$bin" workflow
 "$bin" sessions --help
 "$bin" transcribe --save-to-recordings ./example.m4a
