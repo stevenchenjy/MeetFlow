@@ -47,7 +47,8 @@ struct MeetFlowStatusTests {
             let help = try #require(status.rowsView.views.first {
                 $0.identifier?.rawValue == "manual-source-help"
             } as? NSTextField)
-            #expect(help.stringValue.contains("all audible Chrome tabs"))
+            #expect(help.stringValue.contains("All audible Chrome tabs"))
+            #expect(help.stringValue.contains("Keep the Meet tab visible for auto-stop"))
 
             let message = "No Chrome audio found. Join the meeting with audio, then click Record now again."
             status.showRecordingHint(message)

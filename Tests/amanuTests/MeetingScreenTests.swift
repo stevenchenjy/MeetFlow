@@ -91,7 +91,7 @@ struct MeetingScreenTests {
             window.updateScreen(.init())
             #expect(!button.isHiddenOrHasHiddenAncestor)
             #expect(button.title == "Add screen context…")
-            window.setActiveSource(GoogleMeetMonitor.bundleID, automatic: false)
+            window.setActiveSource(GoogleMeetMonitor.bundleID, automatic: true, status: "Auto-stop on")
             window.updateScreen(.init(mode: .streaming, count: 3))
             panel.layoutIfNeeded()
             #expect(button.title == "Finish")

@@ -58,6 +58,11 @@ struct MeetingWatchTests {
             tick()
             tick(3)
         }
+        func accept() throws {
+            let reply = try #require(replies.last)
+            reply(true)
+        }
+
         func manual(_ family: String) {
             session = FakeAutoSession(startedAt: now, trigger: .manual)
             controller.noteManualStart(family: family)
@@ -75,7 +80,7 @@ struct MeetingWatchTests {
         #expect(r.offers == ["Zoom"])
         r.tick(8)
         #expect(r.starts.isEmpty)
-        try #require(r.replies.first)(true)
+        try r.accept()
         r.tick(1)
         #expect(r.starts.count == 1)
         #expect(r.starts.first?.appFamilies == [zoom])
@@ -121,16 +126,16 @@ struct MeetingWatchTests {
     func stale() throws {
         let r = Rig()
         r.offer(zoom)
-        try #require(r.replies.first)(true)
+        try r.accept()
         r.offer(lark)
         #expect(r.offers == ["Zoom", "Lark"])
         r.controller.noteSystemSleep()
-        try #require(r.replies.last)(true)
+        try r.accept()
         r.offer(meet, room: 42)
-        try #require(r.replies.last)(true)
+        try r.accept()
         r.offer(meet, room: 43)
         #expect(r.offers.suffix(2) == ["Google Meet", "Google Meet"])
-        try #require(r.replies.last)(true)
+        try r.accept()
         r.canRecord = false
         r.tick()
         #expect(r.starts.isEmpty)
@@ -207,7 +212,7 @@ struct MeetingWatchTests {
     func meetStops() throws {
         let r = Rig()
         r.offer(meet, room: 12)
-        try #require(r.replies.first)(true)
+        try r.accept()
         r.tick(1)
         r.rule.enabled = false
         r.tick()
@@ -248,12 +253,12 @@ struct MeetingWatchTests {
         let r = Rig()
         r.allowStart = false
         r.offer(zoom)
-        try #require(r.replies.first)(true)
+        try r.accept()
         r.tick(1)
         r.allowStart = true
         r.tick(120)
         r.offer(lark)
-        try #require(r.replies.last)(true)
+        try r.accept()
         r.rule.enabled = false
         r.tick(1)
         #expect(r.offers == ["Zoom", "Lark"])
