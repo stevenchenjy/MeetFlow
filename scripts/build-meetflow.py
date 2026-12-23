@@ -51,11 +51,12 @@ with tempfile.TemporaryDirectory(prefix="meetflow-package-") as build_dir:
     info = {
         "CFBundleIdentifier": "local.meetflow.mac", "CFBundleExecutable": "MeetFlow",
         "CFBundleIconFile": "MeetFlow.icns", "CFBundlePackageType": "APPL",
-        "CFBundleShortVersionString": "0.1.3", "CFBundleVersion": "4",
+        "CFBundleShortVersionString": "0.1.4", "CFBundleVersion": "5",
         "CFBundleName": "MeetFlow", "CFBundleDisplayName": "MeetFlow",
         "LSMinimumSystemVersion": "14.4", "NSHighResolutionCapable": True,
         "NSSupportsAutomaticTermination": False, "NSSupportsSuddenTermination": False,
         "NSMicrophoneUsageDescription": "Record your microphone as the local track of an approved meeting.",
+        "NSScreenCaptureUsageDescription": "Detect presentations in the recorded meeting window and include selected still images with your Codex recap.",
         "NSAudioCaptureUsageDescription": "Capture the selected meeting app. The sound test uses a short system-wide sample that is immediately deleted.",
     }
     (contents / "Info.plist").write_bytes(plistlib.dumps(info))

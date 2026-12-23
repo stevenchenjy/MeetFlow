@@ -27,21 +27,30 @@ private typealias FormObservation<Value: ObservableObject> = SwiftUI.ObservedObj
 final class WorkflowRecordingMode: ObservableObject {
     @Published var automatic = Config.autoRecord().enabled
     @Published var notes = Config.summary().enabled
+    @Published var autoScenes = Config.autoScenesEnabled()
 
     func requestAutomatic() { automatic = true }
 
     // No other preferences are written, including the saved application list.
-    func saveSwitches() -> Bool {
+    func saveSwitches(screenAccess: Bool = false) -> Bool {
+        let includeScenes = notes && autoScenes
+        guard !includeScenes || screenAccess else { return false }
         var changes: [(Config.Key, Any?)] = []
         if automatic != Config.autoRecord().enabled { changes.append((.autoRecordEnabled, automatic)) }
-        if notes != Config.summary().enabled { changes.append((.summaryEnabled, notes)) }
+        let changedNotes = notes != Config.summary().enabled
+        if changedNotes { changes.append((.summaryEnabled, notes)) }
+        // Persist both choices together. Turning notes back on must never
+        // revive an earlier screen-sharing decision.
+        if changedNotes || includeScenes != Config.autoScenesEnabled() {
+            changes.append((.summaryAutoScenes, includeScenes))
+        }
         return changes.isEmpty || Config.update(changes: changes)
     }
 }
 
 @MainActor
 final class WorkflowWindow: NSObject, NSWindowDelegate {
-    static let size = NSSize(width: 540, height: 555)
+    static let size = NSSize(width: 550, height: 630)
     private let panel = NSWindow(
         contentRect: NSRect(origin: .zero, size: WorkflowWindow.size),
         styleMask: [.titled, .closable, .miniaturizable, .resizable],
@@ -55,7 +64,7 @@ final class WorkflowWindow: NSObject, NSWindowDelegate {
         panel.title = "MeetFlow Setup"
         panel.isReleasedWhenClosed = false
         panel.delegate = self
-        panel.contentMinSize = Self.size
+        panel.contentMinSize = NSSize(width: Self.size.width, height: 430)
         panel.center()
     }
 
@@ -100,6 +109,8 @@ struct WorkflowView: View {
     @FormState private var microphone = SetupPermissions.microphone()
     @FormState private var systemOK = SetupPermissions.rememberedSystemAudio(heardAt: SetupState.systemAudioHeardAt()) == .heard
     @FormState private var accessibility = MeetAccessibility.check()
+    @FormState private var screenAccess = CGPreflightScreenCaptureAccess()
+    @FormState private var requestedScreen = false
     @FormState private var modelReady = WhisperModelStore().bytesOnDisk == WhisperModelStore.defaultManifest.expectedBytes
     @FormObservation private var mode: WorkflowRecordingMode
     @FormState private var busy = false
@@ -118,20 +129,25 @@ struct WorkflowView: View {
 
     private var guidance: String {
         if !note.isEmpty { return note }
+        if mode.notes && mode.autoScenes && !screenAccess {
+            return requestedScreen
+                ? "Enable MeetFlow under Screen Recording. Relaunch if macOS asks, then return to Setup."
+                : "Allow screen recording before saving, or turn off screen capture."
+        }
         if microphone != .granted { return "Allow microphone access to record your voice." }
         if !systemOK && mode.automatic { return "Play the test tone before enabling automatic recording." }
-        if mode.automatic && meetSelected && !accessibility {
-            return "Automatic Google Meet detection needs Accessibility."
+        if (mode.automatic || (mode.notes && mode.autoScenes)) && meetSelected && !accessibility {
+            return "For automatic detection in Google Meet, click Request access."
         }
         return mode.automatic ? "Save to start watching for calls." : "Choose Record now in the main window to start manually."
     }
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+    private var options: some View {
+        VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
                 Image(systemName: "waveform.circle.fill").font(.system(size: 30)).foregroundStyle(.teal)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Meeting audio").font(.title3.bold())
+                    Text("Meeting capture").font(.title3.bold())
                     detail("Whisper on this Mac · Automatic language detection")
                 }
                 Spacer()
@@ -157,7 +173,7 @@ struct WorkflowView: View {
                     Button("Settings") { SetupPermissions.openSettings(.systemAudio) }
                     Button("Play test tone") { testAudio() }.disabled(busy)
                 }
-                detail("Pause other playback first. The test briefly records all system audio and deletes the file. Manual recording can skip this test.")
+                detail("Pause playback first. The test briefly records system sound and deletes the file. Manual starts can skip it.")
                 if meetSelected {
                     Divider()
                     HStack {
@@ -175,7 +191,7 @@ struct WorkflowView: View {
                             }
                         }
                     }
-                    detail("Only automatic Meet detection needs Accessibility and a visible Meet tab. Other audible Chrome tabs may be recorded.")
+                    detail("Automatic calls and screen shares need Accessibility and a visible Meet tab, even for shares during manual recordings. Other Chrome tabs may be audible.")
                 }
             }
             card {
@@ -185,9 +201,32 @@ struct WorkflowView: View {
                 Divider()
                 Toggle("Generate English notes with Codex", isOn: $mode.notes)
                     .font(.headline).toggleStyle(.switch)
-                detail("Sends new transcripts and meeting details to OpenAI through your ChatGPT account. Audio stays on this Mac.")
+                detail("Sends transcripts and meeting details to OpenAI. Audio stays on this Mac.")
+                if mode.notes {
+                    Divider()
+                    Toggle("Capture shared screens automatically", isOn: $mode.autoScenes)
+                        .font(.headline).toggleStyle(.switch)
+                    detail("Checks the meeting window on this Mac. After the call, Codex receives up to six stills and their text. Other window content may appear. Get consent first.")
+                    if mode.autoScenes && !screenAccess {
+                        HStack {
+                            Button("Allow screen recording") {
+                                requestedScreen = true
+                                _ = CGRequestScreenCaptureAccess()
+                                screenAccess = CGPreflightScreenCaptureAccess()
+                                note = ""
+                            }
+                            Button("Settings") { SetupPermissions.openSettings(.systemAudio) }
+                        }
+                    }
+                }
             }
-            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 20).padding(.vertical, 2)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ScrollView(.vertical) { options }.padding(.horizontal, -20)
             HStack(spacing: 8) {
                 if busy { ProgressView().controlSize(.small) }
                 Text(guidance).font(.callout).foregroundStyle(note.isEmpty ? Color.secondary : Color.primary)
@@ -209,9 +248,15 @@ struct WorkflowView: View {
         }
         .padding(.horizontal, 20).padding(.vertical, 15)
         .onChange(of: mode.automatic) { _, _ in if !busy { note = "" } }
+        .onChange(of: mode.notes) { _, enabled in
+            if !enabled { mode.autoScenes = false }
+            if !busy { note = "" }
+        }
+        .onChange(of: mode.autoScenes) { _, _ in if !busy { note = "" } }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             microphone = SetupPermissions.microphone()
             accessibility = MeetAccessibility.check()
+            screenAccess = CGPreflightScreenCaptureAccess()
             if !busy { note = "" }
             login = LoginItem.status()
         }
@@ -241,6 +286,13 @@ struct WorkflowView: View {
         guard !isRecording() else { note = "Stop the current recording before saving."; return }
         microphone = SetupPermissions.microphone()
         accessibility = MeetAccessibility.check()
+        screenAccess = CGPreflightScreenCaptureAccess()
+        if mode.notes && mode.autoScenes {
+            guard screenAccess else { note = "Allow screen recording first. If already enabled, relaunch MeetFlow."; return }
+            guard apps != [GoogleMeetMonitor.bundleID] || accessibility else {
+                note = "Request Accessibility access to detect screen shares in Google Meet."; return
+            }
+        }
         if mode.automatic {
             let selected = Config.autoRecord().callApps
             guard MeetFlowProfile.sources.contains(where: { selected.contains($0.1) }) else {
@@ -252,7 +304,7 @@ struct WorkflowView: View {
                 note = "Request access for Google Meet or turn off automatic recording."; return
             }
         }
-        guard mode.saveSwitches() else { note = "Could not save. Check the configuration file and permissions."; return }
+        guard mode.saveSwitches(screenAccess: screenAccess) else { note = "Could not save. Check the configuration file and permissions."; return }
         close()
     }
 

@@ -17,6 +17,7 @@ final class StatusWindow {
     var onTogglePause: (() -> Void)?
     var onToggleAutoRecord: (() -> Void)?
     var onToggleLive: ((Bool) -> Void)?
+    var onPrepareLive: ((_ needsDownload: Bool) -> Void)?
     var onShowSettings: (() -> Void)?
     var onScreenContext: (() -> Void)?
     var onDiscardScenes: (() -> Void)?
@@ -66,6 +67,10 @@ final class StatusWindow {
         target: nil, action: nil)
     private let liveStatus = NSTextField(labelWithString: "")
     private let liveReveal = NSButton(title: "", target: nil, action: nil)
+    private let liveModel = NSButton(title: "Download", target: nil, action: nil)
+    private let liveHelp = NSTextField(wrappingLabelWithString: "")
+    private var liveNeedsDownload = false
+    private var liveFolded = false
     private let liveText = NSTextView()
     private let liveScroll = NSScrollView()
     private let liveSection = NSStackView()
@@ -151,6 +156,19 @@ final class StatusWindow {
             liveCheckbox.title = "Show live transcript while recording"
             liveCheckbox.font = .systemFont(ofSize: 12)
             liveCheckbox.toolTip = "Live captions use a separate local model. Record now starts the recording."
+            liveCheckbox.identifier = NSUserInterfaceItemIdentifier("live-enabled")
+            liveStatus.identifier = NSUserInterfaceItemIdentifier("live-status")
+            liveModel.identifier = NSUserInterfaceItemIdentifier("live-model")
+            liveModel.target = self
+            liveModel.action = #selector(prepareLiveClicked)
+            liveModel.isHidden = true
+            liveHelp.identifier = NSUserInterfaceItemIdentifier("live-help")
+            liveHelp.isHidden = true
+            liveHelp.font = .systemFont(ofSize: 12)
+            liveHelp.textColor = .secondaryLabelColor
+            liveHelp.preferredMaxLayoutWidth = Self.compactSize.width - 32
+            liveHelp.setContentCompressionResistancePriority(.required, for: .vertical)
+            liveScroll.identifier = NSUserInterfaceItemIdentifier("live-scroll")
         }
         liveStatus.font = .systemFont(ofSize: 11)
         liveStatus.textColor = .secondaryLabelColor
@@ -159,7 +177,7 @@ final class StatusWindow {
         // The way back to a transcript the end of the recording folded away.
         // It sits where the status line does: a recording that has stopped
         // has no status to report, so the row has the space free.
-        liveReveal.isBordered = false
+        liveReveal.isBordered = usesMeetFlow
         liveReveal.target = self
         liveReveal.action = #selector(liveRevealClicked)
         liveReveal.isHidden = true
@@ -186,9 +204,10 @@ final class StatusWindow {
         liveScroll.isHidden = true
 
         let liveHeader = NSStackView(views: [liveCheckbox, NSView(), liveStatus, liveReveal])
+        if usesMeetFlow { liveHeader.addArrangedSubview(liveModel) }
         liveHeader.orientation = .horizontal
         liveHeader.spacing = 8
-        liveSection.setViews([liveHeader, liveScroll], in: .top)
+        liveSection.setViews(usesMeetFlow ? [liveHeader, liveHelp, liveScroll] : [liveHeader, liveScroll], in: .top)
         liveSection.orientation = .vertical
         liveSection.alignment = .leading
         liveSection.spacing = 6
@@ -203,6 +222,11 @@ final class StatusWindow {
         // there is none, so the checkbox would be an offer that turns itself
         // back off — hidden instead, and the window stays compact.
         liveSection.isHidden = !Platform.supportsLocalModels
+        if usesMeetFlow {
+            liveHeader.widthAnchor.constraint(equalTo: liveSection.widthAnchor).isActive = true
+            liveHelp.widthAnchor.constraint(equalTo: liveSection.widthAnchor).isActive = true
+            liveStatus.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        }
 
         let openFolder = NSButton(
             title: localised("Open recordings folder", "Открыть папку записей"),
@@ -449,7 +473,7 @@ final class StatusWindow {
         if !granted {
             audioAccess.stringValue = "Allow microphone access first. This won’t start recording."
         } else if !heard {
-            audioAccess.stringValue = "Microphone ready  ·  Check system audio in Setup."
+            audioAccess.stringValue = "Microphone ready  ·  Join a call with computer audio."
         } else {
             audioAccess.stringValue = "Microphone ready  ·  System sound tested"
         }
@@ -512,7 +536,21 @@ final class StatusWindow {
         let count = status.count == 1 ? "1 scene" : "\(status.count) scenes"
         removeScenes.isHidden = status.count == 0
         screenLabel.textColor = .secondaryLabelColor
+        screenAction.toolTip = nil
         switch status.mode {
+        case .automatic(let phase):
+            screenAction.title = status.count == 0 ? "Turn off" : "Finish"
+            screenAction.toolTip = "Stop checking for shares for this meeting. Keep any selected scenes."
+            let suffix = status.count > 0 ? " · " + count : ""
+            switch phase {
+            case .waiting: screenLabel.stringValue = "Watching for shares" + suffix
+            case .presenting:
+                screenLabel.stringValue = "Presenting · " + count
+                screenLabel.textColor = .systemBlue
+            case .unavailable: screenLabel.stringValue = "Show the meeting window" + suffix
+            case .screenPermission: screenLabel.stringValue = "Allow screen access in Setup"
+            case .browserPermission: screenLabel.stringValue = "Allow Meet access in Setup"
+            }
         case .ready:
             screenAction.title = status.count == 0 ? "Add screen context…" : "Add more…"
             screenLabel.stringValue = status.count == 0 ? "" : "\(count) for Codex"
@@ -687,6 +725,33 @@ final class StatusWindow {
         }
 
         let rendered = NSMutableAttributedString()
+        if usesMeetFlow {
+            liveNeedsDownload = snapshot.status == .modelMissing
+            liveModel.isHidden = true
+            liveModel.isEnabled = true
+            liveHelp.isHidden = true
+            switch snapshot.status {
+            case .modelMissing, .error, .overloaded:
+                liveStatus.stringValue = liveNeedsDownload ? "Needs model" : "Stopped"
+                liveModel.title = liveNeedsDownload ? "Download" : "Retry"
+                liveModel.isHidden = !snapshot.isRecording || !snapshot.isEnabled
+                liveHelp.stringValue = liveNeedsDownload
+                    ? "Live captions need a separate download (about 600 MB). Your final transcript still runs after the call."
+                    : "Live captions stopped. Your final transcript still runs after the call."
+                liveHelp.isHidden = !snapshot.isRecording
+            case .loading, .live:
+                let loading = snapshot.status == .loading
+                liveStatus.stringValue = loading ? "Loading…" : (snapshot.entries.isEmpty ? "Waiting for speech" : "On this Mac")
+                if snapshot.entries.isEmpty {
+                    rendered.append(NSAttributedString(
+                        string: loading ? "Loading the local live model…" : "Listening for speech. Captions will appear here.",
+                        attributes: [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: NSColor.secondaryLabelColor]))
+                }
+            case .idle:
+                liveStatus.stringValue = snapshot.entries.isEmpty ? "" : "Last live transcript"
+            case .paused: break
+            }
+        }
         for entry in snapshot.entries {
             switch entry {
             case .resumed:
@@ -724,12 +789,28 @@ final class StatusWindow {
         if snapshot.isRecording { liveRevealedAfterStop = false }
         let visibility = Self.liveTextVisibility(
             for: snapshot, revealed: liveRevealedAfterStop)
-        showLiveText(visibility.showsTranscript)
-        liveReveal.isHidden = !visibility.showsRevealLink
+        if !snapshot.isRecording { liveFolded = false }
+        let duringCall = usesMeetFlow && snapshot.isRecording
+        showLiveText(visibility.showsTranscript && !(duringCall && liveFolded))
+        liveReveal.isHidden = duringCall ? !visibility.showsTranscript : !visibility.showsRevealLink
         if usesMeetFlow {
             liveSection.isHidden = !Platform.supportsLocalModels || (!isCapturing && liveReveal.isHidden)
         }
         growToFitContent()
+    }
+
+    var wantsLive: Bool { isCapturing && liveCheckbox.state == .on }
+
+    func updateLiveDownload(_ progress: Double?) {
+        guard wantsLive, liveNeedsDownload else { return }
+        liveModel.isEnabled = progress == nil
+        liveModel.title = progress == nil ? "Retry" : "Downloading"
+        if let progress, progress.isFinite {
+            liveStatus.stringValue = "\(Int(min(1, max(0, progress)) * 100))%"
+        } else if progress == nil {
+            liveStatus.stringValue = "Download failed"
+            liveHelp.stringValue = "Check your connection and retry. Your final transcript still runs after the call."
+        }
     }
 
     struct LiveTextVisibility: Equatable, Sendable {
@@ -821,6 +902,11 @@ final class StatusWindow {
     /// Russian checkbox comes to 293 points of the 288 the row has, and a
     /// truncated link is worse than a shorter word.
     private func setRevealTitle(showing visible: Bool) {
+        if usesMeetFlow {
+            liveReveal.title = visible ? "Hide" : "Open"
+            liveReveal.toolTip = visible ? "Hide live transcript" : "Open live transcript"
+            return
+        }
         liveReveal.attributedTitle = NSAttributedString(
             string: visible
                 ? localised("Hide", "Скрыть")
@@ -846,7 +932,16 @@ final class StatusWindow {
     @objc private func pauseClicked() { onTogglePause?() }
     @objc private func autoRecordClicked() { onToggleAutoRecord?() }
     @objc private func liveClicked() { onToggleLive?(liveCheckbox.state == .on) }
+    @objc private func prepareLiveClicked() {
+        guard wantsLive, !liveModel.isHidden, liveModel.isEnabled else { return }
+        onPrepareLive?(liveNeedsDownload)
+    }
     @objc private func liveRevealClicked() {
+        if usesMeetFlow && isCapturing {
+            liveFolded = liveTextVisible
+            showLiveText(!liveFolded)
+            return
+        }
         liveRevealedAfterStop.toggle()
         showLiveText(liveRevealedAfterStop)
     }

@@ -96,6 +96,16 @@ struct MeetingScreenTests {
             panel.layoutIfNeeded()
             #expect(button.title == "Finish")
             #expect(window.rowsView.fittingSize.height <= panel.contentLayoutRect.height + 1)
+            window.updateScreen(.init(mode: .automatic(.waiting)))
+            #expect(button.title == "Turn off")
+            window.updateScreen(.init(mode: .automatic(.presenting), count: 3))
+            let line = LiveTranscriptState.Entry.speech(.init(
+                speaker: .them, text: "We’ll review the revised budget on Friday.",
+                startMilliseconds: 130_000, isProvisional: false))
+            window.updateLive(.init(isRecording: true, isEnabled: true, entries: [line], status: .live))
+            panel.layoutIfNeeded()
+            #expect(button.title == "Finish")
+            #expect(window.rowsView.fittingSize.height <= panel.contentLayoutRect.height + 1)
             if let path = ProcessInfo.processInfo.environment["MEETFLOW_SCREEN_PREVIEW"] {
                 content.wantsLayer = true
                 content.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor

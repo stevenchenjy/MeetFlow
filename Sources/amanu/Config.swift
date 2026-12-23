@@ -554,6 +554,13 @@ enum Config {
         summary(in: load())
     }
 
+    /// Consent must come from a single readable file, never the remembered
+    /// configuration used for ordinary settings during an edit.
+    static func autoScenesEnabled() -> Bool {
+        guard Home.current.usesMeetFlow, case .parsed(let json) = file() else { return false }
+        return MeetFlowProfile.automaticScenes(in: json)
+    }
+
     /// The summary settings against supplied JSON, so defaults and custom
     /// templates are testable without reading or rewriting the person's real
     /// config file.

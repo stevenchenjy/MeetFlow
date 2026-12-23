@@ -306,6 +306,8 @@ final class AppController {
     private var sweeps: SweepScheduler!
     private var mediaImport: MediaImportCoordinator
     private let liveTranscription = LiveTranscriptionCoordinator()
+    private var liveModelTask: Task<Void, Never>?
+    private var liveModelRequest: UUID?
     private let calendar: CalendarWatcher?
     private let autoRecord: AutoRecordController
     private var session: RecordingSession?
@@ -410,6 +412,7 @@ final class AppController {
         window.onTogglePause = { [weak self] in self?.togglePause() }
         window.onToggleAutoRecord = { [weak self] in self?.toggleAutoRecord() }
         window.onToggleLive = { [weak self] enabled in self?.toggleLive(enabled) }
+        window.onPrepareLive = { [weak self] needsDownload in self?.prepareLive(needsDownload) }
         window.onOpenFolder = { [weak self] in self?.openFolder() }
         window.onShowRecordings = { [weak self] in self?.showRecordings() }
         window.onImportFiles = { [weak self] files in self?.importFiles(files) }
@@ -766,7 +769,7 @@ final class AppController {
 
     private func toggleScreen() {
         guard let screen, let session, !session.isPaused else { return }
-        if screen.status.mode == .streaming || screen.status.mode == .choosing {
+        if screen.monitoring || screen.status.mode == .streaming || screen.status.mode == .choosing {
             screen.finish()
             return
         }
@@ -782,9 +785,10 @@ final class AppController {
         guard let session else { return }
         if session.isPaused {
             session.resume()
+            screen?.resumeAutomatic()
         } else {
             window.cancelScreenPrompt()
-            screen?.finish()
+            screen?.pause()
             session.pause()
         }
         tick()
@@ -822,6 +826,7 @@ final class AppController {
     private func take(_ change: SettingsApplier.Change) {
         switch change {
         case .liveTranscription(let enabled):
+            if !enabled { cancelLiveDownload() }
             window.updateLivePreference(enabled: enabled)
             rewireLive(enabled)
         case .icons:
@@ -858,6 +863,53 @@ final class AppController {
         RecordingSession.recoverInterrupted(root: folder)
         if automaticFeaturesStarted { catchUp() }
         if recordingsBuilt { recordings.setRoot(folder) }
+    }
+
+    private func cancelLiveDownload() {
+        liveModelRequest = nil
+        liveModelTask?.cancel()
+        liveModelTask = nil
+    }
+
+    /// Model preparation is explicit. A late completion cannot turn captions
+    /// back on or install audio sinks on the next call.
+    private func prepareLive(_ needsDownload: Bool) {
+        guard let session, window.wantsLive, Config.liveTranscriptionEnabled(),
+              liveModelTask == nil else { return }
+        guard needsDownload else { rewireLive(true); return }
+        let id = UUID()
+        liveModelRequest = id
+        window.updateLiveDownload(0)
+        let language = LiveTranscriptionLanguage.prompt(for: Config.transcriptionLanguageHint())
+        let progress: @Sendable (Double) -> Void = { [weak self] value in
+            Task { @MainActor in
+                guard let self, self.liveModelRequest == id else { return }
+                self.window.updateLiveDownload(value)
+            }
+        }
+        liveModelTask = Task { [weak self, weak session] in
+            let ready = await Self.fetchLiveModel(language: language, progress: progress)
+            guard let self, liveModelRequest == id else { return }
+            liveModelTask = nil
+            liveModelRequest = nil
+            guard !Task.isCancelled, let session, self.session === session,
+                  window.wantsLive, Config.liveTranscriptionEnabled() else { return }
+            if ready { rewireLive(true) }
+            else { window.updateLiveDownload(nil) }
+        }
+    }
+
+    private nonisolated static func fetchLiveModel(
+        language: String, progress: @escaping @Sendable (Double) -> Void
+    ) async -> Bool {
+        let store = LiveTranscriptionModelStore()
+        do {
+            try Task.checkCancellation()
+            if !store.isReady(language: language) {
+                try await store.download(language: language, progress: progress)
+            }
+            return store.isReady(language: language)
+        } catch { return false }
     }
 
     /// Start or stop the live transcript under a recording already running.
@@ -902,10 +954,12 @@ final class AppController {
                 context.changed = { [weak self] in self?.window.updateScreen($0) }
                 screen = context
                 window.updateScreen(context.status)
+                context.beginAutomatic(families: newSession.context.appFamilies)
             }
             window.setActiveSource(context.appFamilies.first, automatic: trigger != .manual)
-            let checked = SetupPermissions.rememberedSystemAudio(heardAt: SetupState.systemAudioHeardAt()) == .heard
-            window.showRecordingHint(checked ? nil : "System audio is untested. Check the Other side meter when someone speaks. Use Play test tone in Setup after the call.")
+            // The optional calibration tone says nothing about a live call.
+            // The meters and the session's track watchdog report actual loss.
+            window.showRecordingHint(nil)
             FileHandle.standardError.write(Data(
                 "● recording (\(trigger.rawValue)) → \(newSession.dir.path)\n".utf8
             ))
@@ -950,7 +1004,11 @@ final class AppController {
                 enabled: liveEnabled,
                 language: liveLanguage,
                 update: { [weak self] snapshot in
-                    Task { @MainActor in self?.showLive(snapshot) }
+                    Task { @MainActor in
+                        guard let self,
+                              snapshot.isRecording ? self.session === newSession : self.session == nil else { return }
+                        self.showLive(snapshot)
+                    }
                 },
                 // The sinks arrive when Nemotron starts consuming, which is
                 // several seconds after the recording began. Only the session
@@ -972,6 +1030,7 @@ final class AppController {
     private static let startFailedBanner = "recording-start-failed"
 
     private func stopSession(reason: String = "manual") {
+        cancelLiveDownload()
         cancelManualCheck()
         if let recordingActivity {
             ProcessInfo.processInfo.endActivity(recordingActivity)

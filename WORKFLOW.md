@@ -11,24 +11,34 @@ MeetFlow uses the same setup every day. Whisper detects the spoken language on t
 
 ## Add the slides to your recap
 
-Start a recording with English Codex notes enabled. When someone starts presenting, click **Add screen context…** and read the sharing prompt. With permission, click **Choose window…** and select the meeting window that actually shows the slides. Keep it on that tab. A floating speaker thumbnail may not contain the presentation.
+Set this up once, outside a call. Go to **Setup**, leave **Generate English notes with Codex** on, and enable **Capture shared screens automatically**. Click **Allow screen recording** if needed. In macOS, grant MeetFlow access to screen and system audio. If asked to relaunch, reopen Setup and confirm the switch is on. For Google Meet, also click **Request access** in the Google Meet row and grant Accessibility. Click **Save**. Automatic audio starts are a separate choice.
 
-- **Screen on** means sampling is active. The counter shows the number of stills selected so far. It can stay at zero until a slide is stable and has readable text.
-- **Finish** stops sampling and keeps the scenes for this recap. **Remove** stops sampling and clears all scenes from this meeting. You can do this until you stop recording.
-- Pausing stops sampling and keeps previous scenes. After resuming, select the window again if needed. Ending the recording stops sampling automatically.
+Once a recording starts, leave the meeting visible. For Google Meet, use the full call tab in its own Chrome window. A small floating speaker window alone will not work for automatic scenes. MeetFlow checks the recorded app for a single meeting window and reads presenter labels on this Mac. It keeps slides only after detecting a remote presenter. No window picker is required for automatic capture.
+
+- **Watching for shares** means no remote presentation is confirmed. **Presenting** shows the current number of scenes. The counter can stay at zero until the slide is stable and legible.
+- **Turn off** stops checking for the rest of this call. **Finish** stops checking and keeps selected scenes. **Remove** stops checking and clears them. A pause suspends automatic checks and resuming restarts them. Stopping the recording ends all checks.
+- If the window is unrecognized or you miss a share, click **Turn off** or **Finish**, then **Add screen context…** or **Add more…** to choose a window manually. Manual sharing requires a fresh choice after a pause.
+
+The detector uses the recorded app, window and sharing indicators. It can miss unusual window titles, hidden banners, multiple meetings or rapid slide changes. Keep unrelated messages out of view. It samples the meeting window locally even while looking for a presentation. A misleading label can produce a false detection.
 
 MeetFlow checks the selected window about every three seconds. It looks for stable content and prefers distinct slides with text and numbers. It can miss short changes, diagrams with little text and presentations with many faces. The first text recognition pass can take longer while macOS loads its model. No full video is saved. Imported videos still use audio only.
 
 Up to six still images, the text read on this Mac and timestamps go to OpenAI through Codex with the final recap request. A still can include participant names, faces or anything else shown in that window. Keep private information out of view. The recap uses references like **[Screen 00:12:30]** for useful on-screen details. Check the transcript for decisions. The local images are removed after notes succeed. If processing fails, they remain in the meeting folder in `.meetflow-scenes.json` for retries. Deleting that file prevents future image submissions. It cannot recall a request already sent.
 
+## Read live captions
+
+During a recording enable **Live transcript**. Click **Open** to expand a folded draft or **Hide** to collapse it. If a model is missing, use **Download** and wait for **Waiting for speech**. **Retry** restarts a failed download or caption stream. Captions begin after the live model is ready. The full transcript uses the separate bundled Whisper model after the call.
+
+The **Other side** meter moves with incoming audio. **Untested** in Setup means the optional calibration tone has not been run. It is separate from what the meter is hearing now.
+
 ## One-time setup
 
-Click **Setup** (⌘,). The two switches are independent.
+Click **Setup** (⌘,). Automatic recording and notes are independent. Automatic screen context requires notes.
 
 - **Record meetings automatically** watches Zoom, Lark, Tencent Meeting, VooV and Google Meet. Allow the microphone and click **Play test tone** first. Pause other playback during the short test. The test briefly captures system playback and deletes its file. Manual starts can skip the test.
 - **Generate English notes with Codex** sends new transcripts and meeting context to OpenAI through your ChatGPT login. Audio stays local. Check workplace rules and participant consent before enabling either switch.
 
-For automatic Google Meet detection, click **Request access** to grant Accessibility access to MeetFlow. Keep the full Meet tab visible in a separate Chrome window. The detector looks for a room URL and a leave button. A floating window alone can be missed. Manual Chrome recording does not require Accessibility.
+For automatic Google Meet detection, click **Request access** to grant Accessibility access to MeetFlow. Keep the full Meet tab visible in a separate Chrome window. The detector looks for a room URL and a leave button. A floating window alone can be missed. Manual Chrome audio recording works without Accessibility. Automatic screen detection for Chrome always needs it.
 
 Click **Save**. The main panel displays your current automatic recording and notes settings. **Open at login** is optional and applies immediately. If an update prompts for permission again, grant it to the current copy of MeetFlow.
 

@@ -47,13 +47,16 @@ struct WorkflowNavigationTests {
             let view = WorkflowWindow.host(WorkflowView(isRecording: { false }, close: {}, mode: mode))
             panel.contentView = view
             mode.requestAutomatic()
+            mode.notes = true
+            mode.autoScenes = true
             panel.layoutIfNeeded()
             try await Task.sleep(for: .milliseconds(150))
             view.layoutSubtreeIfNeeded()
             #expect(view.bounds.size == frame.size)
-            #expect(view.bounds.height <= 600)
+            #expect(view.bounds.height <= 650)
             #expect(!Config.autoRecord().enabled)
             #expect(!Config.summary().enabled)
+            #expect(!Config.autoScenesEnabled())
             if let path = ProcessInfo.processInfo.environment["MEETFLOW_WORKFLOW_PREVIEW_DIR"], !path.isEmpty {
                 let folder = URL(fileURLWithPath: path, isDirectory: true)
                 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

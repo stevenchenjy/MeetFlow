@@ -384,6 +384,11 @@ enum SettingsSchema {
                       "Topic, key points, decisions, action items, open questions.",
                       "Тема, главное, решения, задачи, открытые вопросы."),
                   .toggle, default: true, askedInSetup: true),
+            Entry(["summary", "auto_scenes"],
+                  localised("Capture shared screens automatically", "Автоматически сохранять кадры демонстрации"),
+                  localised("Include selected scenes in MeetFlow Codex notes.",
+                            "Включать выбранные кадры в саммари MeetFlow через Codex."),
+                  .toggle, default: false, askedInSetup: true),
             Entry(["summary", "backend"],
                   localised("Which model to ask", "У какой модели спрашивать"),
                   localised(

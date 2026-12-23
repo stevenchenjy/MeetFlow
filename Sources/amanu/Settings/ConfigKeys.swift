@@ -64,6 +64,7 @@ extension Config {
         case interfaceLanguage = "interface_language"
         case keepAudio = "keep_audio"
         case summaryEnabled = "summary.enabled"
+        case summaryAutoScenes = "summary.auto_scenes"
         case summaryBackend = "summary.backend"
         case summaryLanguage = "summary.language"
         case summaryModel = "summary.model"

@@ -5,9 +5,10 @@ struct MeetingScene: Codable, Sendable, Equatable {
     let seconds: Int
     let text: String
     let jpeg: Data
+    var automatic: Bool?
 }
 
-/// Only a per-meeting window selection can create this sidecar. The manifest
+/// Only an authorized manual or automatic session writes this sidecar. The manifest
 /// binds that authorization to the exact bytes approved for this recap.
 enum MeetingScenes {
     static let filename = ".meetflow-scenes.json"
@@ -27,6 +28,7 @@ enum MeetingScenes {
     }
 
     static func save(_ scenes: [MeetingScene], in dir: URL) throws {
+        let scenes = authorized(scenes)
         guard Home.current.usesMeetFlow, PostProcessor.Policy.configured(for: dir).summary,
               valid(scenes) else { throw CocoaError(.fileWriteNoPermission) }
         let data = try JSONEncoder().encode(scenes.sorted { $0.seconds < $1.seconds })
@@ -52,7 +54,12 @@ enum MeetingScenes {
               let data = try? Data(contentsOf: file), data.count == size, digest(data) == expected,
               let scenes = try? JSONDecoder().decode([MeetingScene].self, from: data),
               valid(scenes) else { return [] }
-        return scenes
+        return authorized(scenes)
+    }
+
+    private static func authorized(_ scenes: [MeetingScene]) -> [MeetingScene] {
+        if Config.autoScenesEnabled() { return scenes }
+        return scenes.filter { $0.automatic != true }
     }
 
     static func remove(in dir: URL) {

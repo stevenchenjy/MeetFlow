@@ -14,7 +14,7 @@ extension WindowFrames: MeetingFrameSource {}
 /// survives a pause, stop, removal or switch to a different call.
 @MainActor
 final class MeetingScreen {
-    enum Mode: Equatable { case ready, choosing, streaming, failed }
+    enum Mode: Equatable { case ready, choosing, streaming, failed, automatic(AutomaticScenes.State) }
     struct Status: Equatable {
         var mode: Mode = .ready
         var count = 0
@@ -23,13 +23,83 @@ final class MeetingScreen {
     private let source: any MeetingFrameSource
     private let started: Date
     private var token: UUID?
+    private var loop: Task<Void, Never>?
+    private var automaticFamily: String?
+    private var pinned: ShareWindow.Identity?
+    private let scan: AutomaticScenes.Scan
+    var monitoring: Bool { loop != nil }
     private var scenes: [MeetingScene] = []
     private(set) var status = Status()
     var changed: (Status) -> Void = { _ in }
 
-    init(started: Date, source: any MeetingFrameSource = WindowFrames()) {
+    init(started: Date, source: any MeetingFrameSource = WindowFrames(),
+         scan: @escaping AutomaticScenes.Scan = { await ShareWindow.observe($0, pinned: $1) }) {
+        self.scan = scan
         self.started = started
         self.source = source
+    }
+
+    deinit { loop?.cancel() }
+
+    /// The opt-in is sampled once when audio starts. Enabling the preference
+    /// later cannot expand a meeting that has already started.
+    func beginAutomatic(families: [String]) {
+        guard token == nil, families.count == 1, let family = families.first,
+              MeetFlowProfile.sources.contains(where: { $0.1 == family }),
+              Config.autoScenesEnabled() else { return }
+        automaticFamily = family
+        resumeAutomatic()
+    }
+
+    func resumeAutomatic() {
+        guard token == nil, let family = automaticFamily, Config.autoScenesEnabled() else { return }
+        let id = UUID()
+        token = id
+        let earlier = scenes
+        let allowed = Home.current
+        loop = Task.detached(priority: .utility) { [weak self, started, pinned, scan] in
+            await Home.$scoped.withValue(allowed) {
+                var sampler = AutomaticScenes(pinned: pinned)
+                while !Task.isCancelled, Config.autoScenesEnabled() {
+                    let clock = ContinuousClock.now
+                    let frame = await scan(family, sampler.pinned)
+                    guard !Task.isCancelled, Config.autoScenesEnabled() else { break }
+                    let elapsed = max(0, Int(Date().timeIntervalSince(started)))
+                    let (mode, selected) = sampler.update(frame, seconds: elapsed)
+                    guard !Task.isCancelled else { return }
+                    let result = selected.map { Array((earlier + $0).suffix(6)) }
+                    await self?.publish(mode, result, pinned: sampler.pinned, id: id)
+                    do {
+                        try await Task.sleep(until: max(clock.advanced(by: .seconds(3)),
+                                                        .now.advanced(by: .milliseconds(250))), clock: .continuous)
+                    } catch { return }
+                }
+                await self?.revoke(id)
+            }
+        }
+        status.mode = .automatic(.waiting)
+        changed(status)
+    }
+
+    private func publish(_ mode: AutomaticScenes.State, _ result: [MeetingScene]?,
+                         pinned identity: ShareWindow.Identity?, id: UUID) {
+        guard id == token, Config.autoScenesEnabled() else { return }
+        pinned = identity
+        if let result { scenes = result }
+        let next = Status(mode: .automatic(mode), count: scenes.count)
+        if next != status { status = next; changed(status) }
+    }
+
+    private func revoke(_ id: UUID) {
+        guard token == id else { return }
+        scenes.removeAll { $0.automatic == true }
+        finish()
+    }
+
+    func pause() {
+        let family = automaticFamily
+        finish()
+        automaticFamily = family
     }
 
     func choose() {
@@ -63,6 +133,9 @@ final class MeetingScreen {
 
     func finish(discard: Bool = false) {
         token = nil
+        loop?.cancel()
+        loop = nil
+        automaticFamily = nil
         source.stop()
         if discard { scenes = [] }
         status = Status(count: scenes.count)

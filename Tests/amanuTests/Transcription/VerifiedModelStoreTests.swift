@@ -9,6 +9,20 @@ import Testing
 /// One model, asked for by several parts of amanu at once, and by a download
 /// that was interrupted.
 struct VerifiedModelStoreTests {
+    @Test("A listener attached after the worker finishes still sees the final byte count once")
+    func earlyProgress() async throws {
+        let url = URL(fileURLWithPath: "/fixture")
+        let download: SharedDownload = await withCheckedContinuation { ready in
+            _ = SharedDownload(work: { report in
+                report(.init(receivedBytes: 10, totalBytes: 10))
+                return url
+            }, finished: { ready.resume(returning: $0) })
+        }
+        let reports = OSAllocatedUnfairLock(initialState: [Int64]())
+        _ = try await download.wait { update in reports.withLock { $0.append(update.receivedBytes) } }
+        #expect(reports.withLock { $0 } == [10])
+    }
+
     private let payload = Data((0..<4096).map { UInt8($0 % 251) })
 
     private var manifest: VerifiedModelStore.Manifest {

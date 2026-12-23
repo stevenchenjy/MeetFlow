@@ -1,0 +1,123 @@
+import CoreGraphics
+import Foundation
+import ScreenCaptureKit
+
+/// A poll is confined to the one audio client the user is recording. Window
+/// titles and room identifiers are never logged or included in the recap.
+enum ShareWindow {
+    struct Identity: Equatable, Sendable {
+        let window: CGWindowID
+        let pid: pid_t
+        let room: String?
+    }
+
+    struct Window {
+        let id: CGWindowID
+        let pid: pid_t
+        let bundle: String
+        let title: String
+        let frame: CGRect
+
+        func belongs(to family: String) -> Bool {
+            guard frame.width >= 480, frame.height >= 270, pid > 0, id != 0 else { return false }
+            if family == GoogleMeetMonitor.bundleID { return bundle == family }
+            let title = title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            guard !title.isEmpty, !["settings", "preferences", "meeting chat", "meeting history",
+                "schedule meeting", "meeting details", "会议设置", "会议列表", "会议详情", "会议聊天"]
+                .contains(where: { title.contains($0) }) else { return false }
+            let names: [String]
+            switch family {
+            case "us.zoom.":
+                guard ["us.zoom.xos", "us.zoom.CptHost"].contains(bundle) else { return false }
+                names = ["zoom meeting", "zoom webinar", "zoom 会议", "zoom会议", "zoom 网络研讨会"]
+            case "com.larksuite.macos.lark":
+                guard bundle == family || bundle.hasPrefix(family + ".") else { return false }
+                names = ["lark meeting", "lark video meeting", "lark call", "lark vc", "飞书会议", "视频会议"]
+            case "com.tencent.meeting", "com.tencent.tencentmeeting":
+                guard bundle == family || bundle.hasPrefix(family + ".") else { return false }
+                names = ["tencent meeting", "voov meeting", "腾讯会议", "騰訊會議"]
+            default: return false
+            }
+            return names.contains { title == $0 || title.hasPrefix($0 + " ") || title.hasPrefix($0 + "-")
+                || title.hasSuffix(" - " + $0) || title.hasPrefix($0 + "（") || title.hasPrefix($0 + "(") }
+        }
+    }
+
+    enum Observation: Sendable {
+        case needsScreenAccess, needsMeetAccess, unavailable, waiting
+        case presentation(Identity, CGImage)
+    }
+
+    /// A local share, any ambiguity or a change during the snapshot always wins.
+    static func eligible(before: Identity, after: Identity,
+                         signals: [ShareEvidence.Verdict]) -> Bool {
+        before == after && !signals.contains(.local) && signals.contains(.remote)
+    }
+
+    private struct Target {
+        let identity: Identity
+        let window: SCWindow
+        let evidence: ShareEvidence.Verdict
+    }
+
+    private static func target(_ family: String) async throws -> Target? {
+        let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
+        let chrome = family == GoogleMeetMonitor.bundleID
+        var match: Target?
+        for item in content.windows {
+            try Task.checkCancellation()
+            guard item.isOnScreen, item.windowLayer == 0, let app = item.owningApplication else { continue }
+            let window = Window(id: item.windowID, pid: app.processID, bundle: app.bundleIdentifier,
+                                title: chrome ? "" : item.title ?? "", frame: item.frame)
+            guard window.belongs(to: family) else { continue }
+            let room: String?
+            let evidence: ShareEvidence.Verdict
+            if chrome {
+                guard let valid = MeetWindowProbe.match(pid: app.processID, frame: item.frame) else { continue }
+                room = valid.room
+                evidence = valid.evidence
+            } else {
+                room = nil
+                evidence = ShareEvidence.classify([window.title])
+            }
+            guard match == nil else { return nil }
+            match = Target(identity: Identity(window: item.windowID, pid: app.processID, room: room),
+                           window: item, evidence: evidence)
+        }
+        return match
+    }
+
+    static func observe(_ family: String, pinned: Identity?) async -> Observation {
+        guard CGPreflightScreenCaptureAccess() else { return .needsScreenAccess }
+        if family == GoogleMeetMonitor.bundleID && !MeetAccessibility.check() { return .needsMeetAccess }
+        do {
+            guard let initial = try await target(family), pinned == nil || pinned == initial.identity
+            else { return .unavailable }
+            guard initial.evidence != .local else { return .waiting }
+            try Task.checkCancellation()
+            guard Config.autoScenesEnabled(), CGPreflightScreenCaptureAccess() else { return .needsScreenAccess }
+            let filter = SCContentFilter(desktopIndependentWindow: initial.window)
+            let size = filter.contentRect.size
+            guard size.width >= 480, size.height >= 270 else { return .unavailable }
+            let scale = min(1440 / size.width, 900 / size.height, max(1, CGFloat(filter.pointPixelScale)))
+            let config = SCStreamConfiguration()
+            config.width = Int(size.width * scale)
+            config.height = Int(size.height * scale)
+            config.showsCursor = false
+            config.capturesAudio = false
+            config.includeChildWindows = false
+            config.ignoreShadowsSingleWindow = true
+            config.preservesAspectRatio = true
+            let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+            try Task.checkCancellation()
+            guard let final = try await target(family), final.identity == initial.identity,
+                  final.window.frame == initial.window.frame else { return .unavailable }
+            // Only status strips are read for non-presenting calls. Never pass
+            // an ordinary call frame to the slide sampler or the recap.
+            let badge = ShareEvidence.detect(in: image)
+            guard eligible(before: initial.identity, after: final.identity,
+                           signals: [initial.evidence, final.evidence, badge]) else { return .waiting }
+            return .presentation(final.identity, image)
+        } catch { return .unavailable }
+    }
+}

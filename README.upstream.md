@@ -634,3 +634,7 @@ project's provenance and explains how the architecture diverged.
 The name comes from *amanuensis*: a person whose job is to write down what is
 said. Amanu is free software under the [MIT license](LICENSE); dependency
 licenses are listed in [third-party notices](THIRD-PARTY-NOTICES.md).
+
+## MeetFlow extension
+
+The local fork adds `summary.auto_scenes` (default false). It requires explicit consent, enabled Codex notes and macOS screen recording access. See [the MeetFlow guide](WORKFLOW.md) for scope and controls.

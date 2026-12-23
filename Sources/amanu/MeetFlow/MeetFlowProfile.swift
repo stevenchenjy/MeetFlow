@@ -28,6 +28,11 @@ enum MeetFlowProfile {
         return flag.boolValue
     }
 
+    static func automaticScenes(in raw: [String: Any]) -> Bool {
+        explicitlyEnabled(Config.value(.summaryEnabled, in: raw))
+            && explicitlyEnabled(Config.value(.summaryAutoScenes, in: raw))
+    }
+
     static func resolve(_ raw: [String: Any]) -> [String: Any] {
         var config = raw
         var auto = config["auto_record"] as? [String: Any] ?? [:]
@@ -55,6 +60,7 @@ enum MeetFlowProfile {
 
         var summary = config["summary"] as? [String: Any] ?? [:]
         summary["enabled"] = explicitlyEnabled(summary["enabled"])
+        summary["auto_scenes"] = automaticScenes(in: raw)
         summary["backend"] = "codex-cli"
         summary["language"] = (summary["language"] as? String == "Simplified Chinese") ? "Simplified Chinese" : "English"
         summary["template"] = (summary["template"] as? String).flatMap {
@@ -86,6 +92,7 @@ struct WorkflowReport: ParsableCommand {
         let summary = Config.summary()
         let values: [String: Any] = [
             "apps": labels, "auto_record": rule.enabled, "audio": Config.systemAudioScope(),
+            "auto_scenes": Config.autoScenesEnabled(),
             "keep_audio": Config.keepAudio(), "transcription": Config.transcriptionEngine(),
             "model_present": ready, "summary_enabled": summary.enabled, "backend": summary.backend,
             "language": summary.language ?? "auto", "calendar": Config.useCalendar(),

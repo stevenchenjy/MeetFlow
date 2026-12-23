@@ -17,6 +17,12 @@ struct SceneSampler {
     private var inspected: [UInt8]?
     private var inspectedAt: Int?
 
+    mutating func endPresentation() {
+        previous = nil
+        inspected = nil
+        inspectedAt = nil
+    }
+
     /// A transition, black screen or repeated slide costs no Vision request.
     /// Two similar samples also suppress short animations and scrolling.
     mutating func sample(_ frame: CGImage, seconds: Int,

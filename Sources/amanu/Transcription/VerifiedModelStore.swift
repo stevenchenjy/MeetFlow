@@ -235,10 +235,13 @@ final class SharedDownload: @unchecked Sendable {
     private struct Waiter {
         let continuation: CheckedContinuation<URL, Error>
         let progress: VerifiedModelStore.ProgressHandler
+        let joinedAt: Int
     }
 
     private let lock = NSLock()
     private var waiters: [UUID: Waiter] = [:]
+    private var lastProgress: VerifiedModelStore.Progress?
+    private var reports = 0
     /// Callers that received this download from `SharedDownloads.download` and
     /// have not yet entered `wait(progress:)`, so another caller cancelling
     /// during that gap cannot abandon an active download under them.
@@ -280,7 +283,9 @@ final class SharedDownload: @unchecked Sendable {
                 lock.lock()
                 if pendingWaiters > 0 { pendingWaiters -= 1 }
                 if let result {
+                    let last = lastProgress
                     lock.unlock()
+                    if let last { progress(last) }
                     continuation.resume(with: result)
                 } else if Task.isCancelled {
                     let nobodyLeft = waiters.isEmpty && pendingWaiters == 0
@@ -290,7 +295,7 @@ final class SharedDownload: @unchecked Sendable {
                     continuation.resume(throwing: CancellationError())
                     task?.cancel()
                 } else {
-                    waiters[id] = Waiter(continuation: continuation, progress: progress)
+                    waiters[id] = Waiter(continuation: continuation, progress: progress, joinedAt: reports)
                     lock.unlock()
                 }
             }
@@ -312,7 +317,11 @@ final class SharedDownload: @unchecked Sendable {
     }
 
     private func report(_ update: VerifiedModelStore.Progress) {
-        let handlers = lock.withLock { waiters.values.map(\.progress) }
+        let handlers = lock.withLock {
+            lastProgress = update
+            reports += 1
+            return waiters.values.map(\.progress)
+        }
         for handler in handlers { handler(update) }
     }
 
@@ -320,9 +329,16 @@ final class SharedDownload: @unchecked Sendable {
         lock.lock()
         result = outcome
         let waiting = waiters.values
+        let finalUpdate = lastProgress
+        let total = reports
         waiters = [:]
         lock.unlock()
-        for waiter in waiting { waiter.continuation.resume(with: outcome) }
+        for waiter in waiting {
+            // A fast worker can report its last byte before wait() attaches.
+            // Replay at completion only if this observer missed every update.
+            if waiter.joinedAt == total, let finalUpdate { waiter.progress(finalUpdate) }
+            waiter.continuation.resume(with: outcome)
+        }
     }
 }
 

@@ -43,6 +43,7 @@ def verify(home):
     workflow = json.loads(invoke("workflow"))
     print(json.dumps(workflow, indent=2), flush=True)
     require(not workflow["auto_record"] and not workflow["summary_enabled"], "First run must be opt-in")
+    require(workflow["auto_scenes"] is False, "Automatic scenes must be opt-in")
     require(workflow["audio"] == "app" and workflow["language"] == "English", "Unexpected workflow")
     require(workflow["model_present"], "This test expects the bundled Whisper model")
     require(Path(workflow["root"]).resolve() == home / "Recordings/MeetFlow", "Wrong recordings root")
