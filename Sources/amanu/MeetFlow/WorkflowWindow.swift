@@ -52,7 +52,7 @@ final class WorkflowRecordingMode: ObservableObject {
 
 @MainActor
 final class WorkflowWindow: NSObject, NSWindowDelegate {
-    static let size = NSSize(width: 550, height: 630)
+    static let size = NSSize(width: 570, height: 650)
     private let panel = NSWindow(
         contentRect: NSRect(origin: .zero, size: WorkflowWindow.size),
         styleMask: [.titled, .closable, .miniaturizable, .resizable],
@@ -118,7 +118,9 @@ struct WorkflowView: View {
     @FormState private var busy = false
     @FormState private var note = ""
     @FormState private var login = LoginItem.status()
-    private let apps = Config.autoRecord().callApps
+    private let rule = Config.meetingWatchSettings()
+    private var apps: [String] { rule.callApps }
+    var configuredApps: [String] { MeetFlowProfile.appNames(for: apps) }
 
     init(isRecording: @escaping () -> Bool, close: @escaping () -> Void,
          mode: WorkflowRecordingMode = WorkflowRecordingMode()) {
@@ -127,7 +129,12 @@ struct WorkflowView: View {
         self._mode = FormObservation(wrappedValue: mode)
     }
 
-    private var meetSelected: Bool { apps.contains(GoogleMeetMonitor.bundleID) }
+    var meetSelected: Bool { apps.contains(GoogleMeetMonitor.bundleID) }
+
+    var meetGuidance: String {
+        let seconds = rule.stopDelay.formatted(.number.precision(.fractionLength(0...1)))
+        return "Keep Meet selected in its own Chrome window. Switching tabs pauses snapshots and can stop recording after \(seconds)s. Audio from other tabs can be recorded."
+    }
 
     private var guidance: String {
         if !note.isEmpty { return note }
@@ -140,7 +147,8 @@ struct WorkflowView: View {
         if (mode.askToRecord || (mode.notes && mode.autoScenes)) && meetSelected && !accessibility {
             return "To detect Google Meet calls and shares, click Request access."
         }
-        return mode.askToRecord ? "MeetFlow will ask when a meeting starts." : "Choose Record now in the main window to start manually."
+        if configuredApps.isEmpty { return "No meeting apps selected. Check the app list in config.json." }
+        return mode.askToRecord ? "MeetFlow asks before recording. If two calls overlap, choose an audio source." : "Choose Record now in the main window to start manually."
     }
 
     private var options: some View {
@@ -148,8 +156,14 @@ struct WorkflowView: View {
             HStack(spacing: 10) {
                 Image(systemName: "waveform.circle.fill").font(.system(size: 30)).foregroundStyle(.teal)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Meeting capture").font(.title3.bold())
-                    detail("Whisper on this Mac · Automatic language detection")
+                    HStack(spacing: 10) {
+                        Text("Meeting apps").font(.title3.bold())
+                        if configuredApps.count > 1 { detail("One call at a time") }
+                    }
+                    Text(verbatim: configuredApps.isEmpty ? "No apps selected" : configuredApps.joined(separator: "  ·  "))
+                        .font(.body.weight(.medium))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("configured-meeting-apps")
                 }
                 Spacer()
                 if !modelReady { Button("Download 550 MB") { download() }.disabled(busy) }
@@ -174,11 +188,11 @@ struct WorkflowView: View {
                     Button("Settings") { SetupPermissions.openSettings(.systemAudio) }
                     Button("Play test tone") { testAudio() }.disabled(busy)
                 }
-                detail("Optional test. Pause playback first. MeetFlow briefly records system audio and deletes the test file.")
+                detail("Pause playback first. The test records system audio briefly, then deletes it.")
                 if meetSelected {
                     Divider()
                     HStack {
-                        status("Google Meet", ok: accessibility, pending: "Manual only")
+                        status("Chrome Accessibility", ok: accessibility, pending: "Needed", success: "Allowed")
                         Spacer()
                         if !accessibility {
                             Button("Request access") {
@@ -192,22 +206,22 @@ struct WorkflowView: View {
                             }
                         }
                     }
-                    detail("Meet prompts and slides need Accessibility and a visible Meet tab. Other Chrome tabs may be audible.")
+                    detail(meetGuidance)
                 }
             }
             card {
                 Toggle("Ask to record meetings", isOn: $mode.askToRecord)
                     .font(.headline).toggleStyle(.switch)
-                detail("Choose Record or Skip for each call. Recording stops when the meeting ends. Get consent first. Your mic can still record while muted in the call.")
+                detail("Get consent, then choose Record or Skip. MeetFlow stops after the call. Your mic can still record when muted in the meeting.")
                 Divider()
                 Toggle("Generate English notes with Codex", isOn: $mode.notes)
                     .font(.headline).toggleStyle(.switch)
-                detail("Sends transcripts and meeting details to OpenAI. Audio stays on this Mac.")
+                detail("Whisper transcribes on this Mac. Codex sends the transcript and meeting details to OpenAI. Audio stays local.")
                 if mode.notes {
                     Divider()
                     Toggle("Capture shared screens automatically", isOn: $mode.autoScenes)
                         .font(.headline).toggleStyle(.switch)
-                    detail("Checks the meeting window on this Mac. After the call, Codex receives up to six stills and their text. Other window content may appear. Get consent first.")
+                    detail("Codex receives up to six snapshots and their text after the call. Other content in the meeting window may appear. Get consent first.")
                     if mode.autoScenes && !screenAccess {
                         HStack {
                             Button("Allow screen recording") {
@@ -275,10 +289,10 @@ struct WorkflowView: View {
         Text(message).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
     }
 
-    private func status(_ label: String, ok: Bool, pending: String) -> some View {
+    private func status(_ label: String, ok: Bool, pending: String, success: String = "Ready") -> some View {
         HStack(spacing: 8) {
             Text(label).font(.headline)
-            Label(ok ? "Ready" : pending, systemImage: ok ? "checkmark.circle.fill" : "exclamationmark.circle")
+            Label(ok ? success : pending, systemImage: ok ? "checkmark.circle.fill" : "exclamationmark.circle")
                 .font(.callout.weight(.medium)).foregroundStyle(ok ? Color.teal : Color.orange)
         }
     }

@@ -488,7 +488,7 @@ final class StatusWindow {
 
     private func updateSourceHelp() {
         if manualSource == GoogleMeetMonitor.bundleID {
-            sourceHelp.stringValue = "All audible Chrome tabs are included. Keep the Meet tab visible for auto-stop."
+            sourceHelp.stringValue = "All audible Chrome tabs are included. Keep the Meet tab visible for auto-stop and snapshots. Browse in a different window."
         } else if manualSource != nil {
             sourceHelp.stringValue = "Records your mic and this app. Auto-stop starts when call audio connects."
         } else if sourcePicker.itemArray.contains(where: {
@@ -555,7 +555,7 @@ final class StatusWindow {
                 screenLabel.textColor = .systemBlue
             case .unavailable:
                 screenLabel.stringValue = "Waiting for meeting window" + suffix
-                screenLabel.toolTip = "Audio continues. Keep one call window visible. For Google Meet, show the full call tab in its own Chrome window."
+                screenLabel.toolTip = "Snapshots paused. Keep the call visible. Switching away from the Meet tab can stop the recording."
             case .screenPermission: screenLabel.stringValue = "Allow screen access in Setup"
             case .browserPermission: screenLabel.stringValue = "Allow Meet access in Setup"
             }

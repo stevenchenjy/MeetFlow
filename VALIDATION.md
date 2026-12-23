@@ -1,6 +1,12 @@
-# MeetFlow 0.1.6 verification
+# MeetFlow 0.1.7 verification
 
 Tested on an Apple M2 Mac with 8 GB of memory. The live check used a private Google Meet with a Companion presentation and a prerecorded fictional product review. The independent scene test used an isolated local profile and a fictional slide.
+
+## App coverage and tab switching
+
+Version 0.1.7 was tested with simulated call signals. In one run, each configured client prompted for approval, recorded only the approved source and stopped on disconnect. Tests also covered Zoom’s meeting helper and verified that unrelated windows stay excluded. The packaged workflow matched the existing profile and reproduced the expected app list for restricted profiles.
+
+In the simulated Chrome call, losing the verified page started a countdown. Reacquiring the same room in time kept the original recording. Losing it for the entire 15 seconds stopped recording even with Chrome audio playing. These tests do not establish live presentation capture in any client. The live and controlled tests below are separate.
 
 ## Google Meet and Codex
 
@@ -13,7 +19,7 @@ Tested on an Apple M2 Mac with 8 GB of memory. The live check used a private Goo
 | Check | Observed result |
 | --- | --- |
 | Release build | Native arm64 executable on macOS 27.3. The compiled release was repackaged with a SHA-256 verified 574,041,195-byte Whisper model. |
-| Swift test suite | 1003 tests passed in 137 suites in a serial run, including simulated call detection, source loss, manual stop, overlapping applications, app-only capture, configuration and per-session consent. |
+| Swift test suite | 1006 tests passed in 137 suites in a serial run, including simulated call detection, source loss, manual stop, overlapping applications, app-only capture, configuration and per-session consent. |
 | Meeting library | An isolated AppKit test opened the summary, switched to the transcript, changed meetings, pinned a meeting and searched its contents. A separate check reopened the library to verify pins and names persist without changing the transcript or original metadata. |
 | Meeting prompt | The offscreen panel has Record and Skip buttons, no default keyboard acceptance and no key focus. Simulations covered a skipped question, a 60-second timeout, a stale click, simultaneous callers, a failed start and lost permissions. The packaged workflow was checked against fresh, legacy, disabled and malformed settings. |
 | Automatic stop | Simulated calls included manual and approved starts, a reconnect during the countdown, a muted participant with an active output stream, an unavailable device list, a different active app, two Meet rooms and Chrome playback after leaving. The separate Google Meet result is documented above. |
@@ -32,16 +38,17 @@ Tested on an Apple M2 Mac with 8 GB of memory. The live check used a private Goo
 | Timing limit | Whisper assigned the brief remote “Thank you” to the start of a segment containing seven seconds of leading silence. Its following sentence was timed correctly. Use timestamps to navigate and check the audio when the exact moment matters. |
 | Packaging | The local ad-hoc signature passed deep verification. The staged app and a fresh extraction of the ZIP also passed strict deep verification. The synced Documents folder adds FinderInfo to the top-level app directory, which prevents strict verification there. The app ran directly in that folder. |
 
-The locally packaged archive is **MeetFlow-mac-arm64.zip**. Its SHA-256 digest is `70f5735c12446ed5a899f4684adab4a5b34b4328dcd137547111021b69284b3c`. The app has no Apple notarization. Grant access only to the copy you intend to use.
+The locally packaged archive is **MeetFlow-mac-arm64.zip**. Its SHA-256 digest is `12242522a670d3c186da0818fe08386a79fc2360ba76ddb5bcda41e841ab425d`. The app has no Apple notarization. Grant access only to the copy you intend to use.
 
 ## Reproduce the checks
 
-From the repository, run the following against the delivered bundle.
+From the repository, set the path to your 0.1.7 bundle and run the following.
 
 ```sh
 swift test --disable-automatic-resolution -j 3 --no-parallel
-codesign --verify --deep ../MeetFlow.app
-python3 scripts/check-meetflow.py ../MeetFlow.app --two-tracks
+app=../MeetFlow-0.1.7/MeetFlow.app
+codesign --verify --deep "$app"
+python3 scripts/check-meetflow.py "$app" --two-tracks
 ```
 
 The Python test creates an isolated data folder, checks the first-run switches, generates a fictional English meeting and transcribes it using the bundled model. It expects no notes. The two-track option also synthesizes a separate budget review, tests speaker labels and decodes the stereo archive to measure channel separation. The scripts use the macOS Samantha and Daniel voices. Add `--with-codex` to send that synthetic transcript through your ChatGPT login and check the returned notes. That optional test uses quota. Use `--keep <new-directory>` to inspect the artifacts afterward.

@@ -6,6 +6,31 @@ import Testing
 
 @MainActor
 struct WorkflowNavigationTests {
+    @Test("Setup displays the saved apps independently of the extra Chrome permission")
+    func configuredApps() throws {
+        let home = Home.consentFixture()
+        defer { try? FileManager.default.removeItem(at: home.url) }
+        try Home.$scoped.withValue(home) {
+            @MainActor func form() -> WorkflowView { WorkflowView(isRecording: { false }, close: {}) }
+            let all = form()
+            #expect(all.configuredApps == ["Lark", "Zoom", "Tencent Meeting", "VooV", "Google Meet"])
+            #expect(all.meetSelected)
+            #expect(all.meetGuidance.contains("15s"))
+            try home.writeConfig(["auto_record": ["apps": ["us.zoom.", "com.tencent.meeting"]]])
+            let desktopOnly = form()
+            #expect(desktopOnly.configuredApps == ["Zoom", "Tencent Meeting"])
+            #expect(!desktopOnly.meetSelected)
+            try home.writeConfig(["auto_record": ["apps": [GoogleMeetMonitor.bundleID],
+                                                   "stop_delay_seconds": 26]])
+            let meetOnly = form()
+            #expect(meetOnly.configuredApps == ["Google Meet"])
+            #expect(meetOnly.meetGuidance.contains("26s"))
+            try home.writeConfig(["auto_record": ["apps": ["unknown"]]])
+            #expect(form().configuredApps.isEmpty)
+            #expect(!form().meetSelected)
+        }
+    }
+
     @Test("Asking to record is a draft and saving preserves personal preferences")
     func setupDraft() throws {
         let home = Home.consentFixture()
@@ -82,6 +107,8 @@ struct WorkflowNavigationTests {
             if let path = ProcessInfo.processInfo.environment["MEETFLOW_WORKFLOW_PREVIEW_DIR"], !path.isEmpty {
                 let folder = URL(fileURLWithPath: path, isDirectory: true)
                 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                view.wantsLayer = true
+                view.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
                 let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
                 view.cacheDisplay(in: view.bounds, to: bitmap)
                 let data = try #require(bitmap.representation(using: .png, properties: [:]))

@@ -29,7 +29,7 @@ enum ShareWindow {
             let names: [String]
             switch family {
             case "us.zoom.":
-                guard ["us.zoom.xos", "us.zoom.CptHost"].contains(bundle) else { return false }
+                guard ["us.zoom.xos", "us.zoom.CptHost", "us.zoom.ZoomMeeting"].contains(bundle) else { return false }
                 names = ["zoom meeting", "zoom webinar", "zoom 会议", "zoom会议", "zoom 网络研讨会"]
             case "com.larksuite.macos.lark":
                 guard bundle == family || bundle.hasPrefix(family + ".") else { return false }

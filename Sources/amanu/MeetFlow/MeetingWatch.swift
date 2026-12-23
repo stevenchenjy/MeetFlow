@@ -190,8 +190,9 @@ final class MeetingWatch {
         if !followRoom, let sound = session.lastSystemSoundAt { since = max(since, sound) }
         let elapsed = max(0, now.timeIntervalSince(since))
         if elapsed >= delay { return .stop }
-        sourceStatus = "Stopping in \(Int(ceil(delay - elapsed)))s"
-        status = sourceStatus
+        let countdown = "Stopping in \(Int(ceil(delay - elapsed)))s"
+        sourceStatus = followRoom ? "Meet not visible · " + countdown : countdown
+        status = followRoom ? "Still on the call? Return to the Meet tab." : sourceStatus
         return .none
     }
 }

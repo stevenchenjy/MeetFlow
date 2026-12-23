@@ -4,6 +4,8 @@ MeetFlow uses the same setup every day. Whisper detects the spoken language on t
 
 ## Record a meeting
 
+**Meeting apps** in Setup lists the clients enabled in this profile. The defaults are Lark, Zoom, Tencent Meeting and VooV on the desktop, plus Google Meet in Chrome. One prompt setting covers them all. MeetFlow records one call at a time. If two apps are active, choose one under **Audio source**. **Chrome Accessibility** shows the extra permission for Meet detection only. It does not confirm that a slide was captured.
+
 Open MeetFlow and allow microphone access. Leave **Ask to record meetings** on in **Setup**. The app checks supported meeting apps locally while it runs. For Google Meet, allow Accessibility and keep the full call tab visible in a separate Chrome window. For a prompt after each login, enable **Open at login**.
 
 1. Join your meeting. After about three seconds of a stable call signal, a small **Record this meeting?** panel appears near the top right of the display with the pointer. It leaves keyboard focus with your call.
@@ -19,6 +21,16 @@ Click **Meeting library** in the main panel or press **⌘L** while the panel is
 - **Pin** keeps a meeting at the top. **Pinned** shows only your pins. **Rename** changes the title in the library. Clear the name to restore the original.
 - **Copy summary** copies the original Markdown. You can read earlier summaries immediately. Each meeting still has one local `summary.md`, with its title and pin saved separately in `.meetflow-library.json`. Organizing and reading your library use no Codex quota.
 
+## Browse during a Google Meet call
+
+Before recording, [drag the Meet tab into its own Chrome window](https://support.google.com/chrome/answer/2391819?co=GENIE.Platform%3DDesktop&hl=en). Keep that window visible with Meet selected and browse in a second window. Silence other Chrome audio. The recorder can hear other tabs in either window.
+
+| Situation | What happens |
+| --- | --- |
+| Meet stays visible in a dedicated window | MeetFlow can keep checking that window for stable shared slides while you work elsewhere. It saves up to six stills from the meeting view. |
+| You switch tabs in the Meet window | Automatic snapshots pause. A verified call can stop recording after about 15 seconds without its call controls. Return to the same Meet tab before the countdown expires. |
+| You use the manual window picker | Any tab shown in that window can enter the recap. Keep unrelated content out of that window. |
+
 ## Record a floating Google Meet window
 
 1. Join with computer audio in Google Chrome. Confirm consent and silence unrelated tabs. This captures your microphone and all audible Chrome tabs.
@@ -28,12 +40,12 @@ Click **Meeting library** in the main panel or press **⌘L** while the panel is
 
 ## Add the slides to your recap
 
-Set this up once, outside a call. Go to **Setup**, leave **Generate English notes with Codex** on, and enable **Capture shared screens automatically**. Click **Allow screen recording** if needed. In macOS, grant MeetFlow access to screen and system audio. If asked to relaunch, reopen Setup and confirm the switch is on. For Google Meet, also click **Request access** in the Google Meet row and grant Accessibility. Click **Save**. Screen capture starts only during a recording you approve or start yourself.
+Set this up once, outside a call. Go to **Setup**, leave **Generate English notes with Codex** on, and enable **Capture shared screens automatically**. Click **Allow screen recording** if needed. In macOS, grant MeetFlow access to screen and system audio. If asked to relaunch, reopen Setup and confirm the switch is on. For Google Meet, also click **Request access** in the Chrome Accessibility row and grant Accessibility. Click **Save**. Screen capture starts only during a recording you approve or start yourself.
 
 Once a recording starts, leave the meeting visible. For Google Meet, use the full call tab in its own Chrome window. A small floating speaker window alone will not work for automatic scenes. MeetFlow checks the recorded app for a single meeting window and reads presenter labels on this Mac. It keeps slides only after detecting a remote presenter. No window picker is required for automatic capture.
 
 - **Watching for shares** means no remote presentation is confirmed. **Presenting** shows the current number of scenes. The counter can stay at zero until the slide is stable and legible.
-- **Waiting for meeting window** means MeetFlow could not verify a single window for capture. Audio continues. Keep the full call visible and close any duplicate view of the same meeting.
+- **Waiting for meeting window** means MeetFlow could not verify a single window for capture. Snapshots pause. Keep the full call visible and close any duplicate view of the same meeting. If you see a countdown, return to the same Meet tab before it expires.
 - **Turn off** stops checking for the rest of this call. **Finish** stops checking and keeps selected scenes. **Remove** stops checking and clears them. A pause suspends automatic checks and resuming restarts them. Stopping the recording ends all checks.
 - If the window is unrecognized or you miss a share, click **Turn off** or **Finish**, then **Add screen context…** or **Add more…** to choose a window manually. Manual sharing requires a fresh choice after a pause.
 

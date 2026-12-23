@@ -16,6 +16,10 @@ struct AutomaticScenesTests {
                        frame: CGRect(x: 12, y: 12, width: width, height: 720)).belongs(to: family)
         }
         #expect(accepts(zoom, "us.zoom.xos", "Zoom Meeting"))
+        #expect(accepts(zoom, "us.zoom.ZoomMeeting", "Zoom Meeting"))
+        #expect(!accepts(zoom, "us.zoom.ZoomMeeting", "Zoom Meeting Chat"))
+        #expect(!accepts(zoom, "us.zoom.ZoomMeeting", "Zoom Workplace"))
+        #expect(!accepts(zoom, "us.zoom.ZoomMeetingOther", "Zoom Meeting"))
         #expect(!accepts(zoom, "us.zoom.xos", "Zoom Workplace"))
         #expect(!accepts(zoom, "us.zoom.xos", "Zoom Meeting Chat"))
         #expect(!accepts(zoom, "us.zoom.ZoomPhone", "Zoom Meeting"))

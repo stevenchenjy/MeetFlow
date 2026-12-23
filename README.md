@@ -8,6 +8,12 @@ A local menu-bar app that detects calls, records your microphone and the meeting
 
 Open [**Meeting library**](WORKFLOW.md#read-and-organize-your-meetings) from the main panel or press **⌘L** there. Search titles, dates and the full text of your summaries. Pin a meeting for quick access or give it a more useful title. Each meeting opens in the summary reader, with the transcript one tab away. Existing local notes appear automatically.
 
+## Use one setup across meeting apps
+
+**Meeting apps** lists the configured clients. One prompt setting covers Lark, Zoom, Tencent Meeting, VooV and Google Meet in Chrome. Record one call at a time. **Chrome Accessibility** is the additional permission for detecting Meet.
+
+[Keep Meet in a separate visible window](WORKFLOW.md#browse-during-a-google-meet-call) and browse in another. Switching away from the Meet tab pauses automatic snapshots and can end recording after 15 seconds. Chrome audio includes other audible tabs.
+
 ## Record only after approval
 
 **Ask to record meetings** is on by default. Once MeetFlow has microphone access, it waits for about three seconds of activity from one meeting app, then shows a small prompt. **Record** starts capture after a fresh check. **Skip** or no reply within one minute leaves the call unrecorded. You can still start manually later. A previous unattended recording setting cannot bypass this prompt.
@@ -32,7 +38,7 @@ During a recording, use **Live transcript** and the **Open** or **Hide** button.
 
 ## First use
 
-Open **MeetFlow.app** (version 0.1.6) once previous recordings and processing are finished and the older copy has quit. If building from the source here, use the [build instructions](#cli-and-development) to produce **dist/MeetFlow.app**. Choose a permanent location before granting permissions and run one copy at a time.
+Open **MeetFlow.app** (version 0.1.7) once previous recordings and processing are finished and the older copy has quit. If building from the source here, use the [build instructions](#cli-and-development) to produce **dist/MeetFlow.app**. Choose a permanent location before granting permissions and run one copy at a time.
 
 1. Click **Setup** (⌘,) and grant microphone access. **Play test tone** is optional. For Google Meet in Chrome, enable Accessibility and keep the call visible in its own window.
 2. Leave **Ask to record meetings** on. Optionally select **Open at login**. For a manual start, choose a client in Audio source or use Detect call.

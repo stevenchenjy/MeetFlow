@@ -208,6 +208,46 @@ struct MeetingWatchTests {
         #expect(r.offers.isEmpty)
     }
 
+    @Test("Every configured meeting app can prompt, start and stop within the same workflow")
+    func platforms() throws {
+        let r = Rig()
+        for (name, family) in MeetFlowProfile.sources {
+            r.offer(family, room: family == meet ? 42 : nil)
+            #expect(r.offers.last == name)
+            #expect(r.session == nil)
+            try r.accept()
+            r.tick(1)
+            #expect(r.starts.last?.appFamilies == [family])
+            r.signal([])
+            r.tick()
+            r.tick(15)
+            #expect(r.session == nil)
+        }
+        #expect(r.offers == MeetFlowProfile.sources.map { $0.0 })
+        #expect(r.stops == Array(repeating: "call-ended", count: MeetFlowProfile.sources.count))
+    }
+
+    @Test("Returning to the same verified Meet tab before the countdown ends keeps one recording")
+    func backToMeet() throws {
+        let r = Rig()
+        r.offer(meet, room: 12)
+        try r.accept()
+        r.tick(1)
+        r.signal([])
+        r.mic.meetStatus = .unverified
+        r.tick()
+        r.tick(10)
+        #expect(r.watch.sourceStatus == "Meet not visible · Stopping in 5s")
+        #expect(r.watch.status.contains("Return to the Meet tab"))
+        r.signal([meet], room: 12)
+        r.tick(1)
+        r.tick(20)
+        #expect(r.watch.sourceStatus == "Auto-stop on")
+        #expect(r.stops.isEmpty)
+        #expect(r.starts.count == 1)
+        #expect(r.offers.count == 1)
+    }
+
     @Test("A verified Meet ends despite other Chrome playback, room changes stop immediately")
     func meetStops() throws {
         let r = Rig()
