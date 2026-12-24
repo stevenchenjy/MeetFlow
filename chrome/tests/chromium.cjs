@@ -26,8 +26,6 @@ function grant() {
   fs.renameSync(active+'.tmp',active)
 }
 const fixture = `<!doctype html><body style="background:rgb(8,68,208);color:white;font:48px system-ui">
-  <style>@keyframes blink {from { opacity:0.2 } to { opacity:0.9 }}</style>
-  <div style="position:absolute;right:20px;top:20px;width:10px;height:10px;background:white;animation:blink .7s infinite alternate"></div>
   <button aria-label="Leave call">Leave</button>
   <div role="status">Robin is presenting</div>
   <h1>Blue roadmap</h1><p>February 2027 · 500 new clients</p></body>`
@@ -63,17 +61,10 @@ async function run() {
   const {targetInfos}=await browserSession.send('Target.getTargets',{filter:[{type:'tab'}]})
   console.log('Targets',targetInfos.map(t=>[t.type,t.url]))
   const {targetId}=targetInfos.find(t=>t.url.includes(room)) || targetInfos[0]
-  await worker.evaluate(()=>{
-    globalThis.records=[]
-    chrome.action.onClicked.addListener(tab=>records.push(['invoke',tab.id,tab.url,tab.active]))
-    self.addEventListener('unhandledrejection',ev=>records.push(['error',String(ev.reason)]))
-    chrome.tabs.onUpdated.addListener((id, info)=>records.push(['changed',id,info.status]))
-  })
   console.log('Loaded extension',id,'in isolated Chromium')
   await trigger()
   for(let i=0;i<24 && (await badge())[0]!=='APP';i++) await pause(250)
   await pause(300)
-  console.log(await worker.evaluate(()=>records))
   const initial=await badge()
   console.log('No grant',initial)
   assert.equal(initial[0],'APP')
@@ -103,7 +94,7 @@ async function run() {
     assert.equal(original.active,false)
     assert.equal(original.windowId,other.windowId)
     assert.equal(other.active,true)
-    assert.equal(await decoy.title(),'')
+    assert.equal(await decoy.evaluate(()=>document.body.textContent.trim()),'Red decoy page')
   }
   await verifyDecoy()
   console.log('Decoy selected in same window. Captured tab visibility:',await page.evaluate(()=>document.visibilityState))
@@ -139,7 +130,10 @@ async function run() {
   })
   await waitForSlide(1)
   await page.evaluate(()=>document.querySelector('[role=status]').textContent='You are presenting')
-  await pause(3300)
+  for (let i=0; i<20; i++) {
+    if (fs.existsSync(latest) && !JSON.parse(fs.readFileSync(latest)).presenting) break
+    await pause(250)
+  }
   const hidden=JSON.parse(fs.readFileSync(latest))
   assert.equal(hidden.presenting,false)
   assert.equal(hidden.jpeg,undefined)

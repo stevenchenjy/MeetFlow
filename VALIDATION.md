@@ -1,6 +1,15 @@
-# MeetFlow 0.1.8 verification
+# MeetFlow 0.1.9 verification
 
 Tested on an Apple M2 Mac with 8 GB of memory. The live check used a private Google Meet with a Companion presentation and a prerecorded fictional product review. The independent scene test used an isolated local profile and a fictional slide.
+
+## Google Meet tab companion in 0.1.9
+
+The [optional extension](chrome/README.md) was exercised in a temporary Chrome for Testing profile with two simulated pages served by the test harness. The browser invoked the toolbar action and used actual tab capture, an offscreen video document and the installed test copy of the native messaging host. A simulated recording grant replaced the running Mac app for this test.
+
+- Before the grant, the extension refused to open a capture stream. After the grant, a red decoy tab was selected in the same window. The host received a blue frame from the background meeting tab and a new green frame when its slide changed. It sent no decoy image. A local presenter label stopped forwarding images. Navigating the original tab away ended the stream and cleared the packet.
+- A fully static fixture initially stalled because Chrome did not advance the video frame counter. Requesting one update per second fixed both slide arrivals in the static fixture. A frozen source still fails closed.
+- Thirteen Node tests cover the extension, ten Python tests cover the host, and five new Swift tests cover native integration, room identity and call-end behavior. The Swift suite separately fed an approved JPEG through the native selector and checked pause, renewal and revocation.
+- A real two-person call is still needed to verify live Meet labels, actual background rendering, picture-in-picture behavior, macOS Accessibility and a final recap in the same run. Use a dedicated visible window until that test passes on your setup.
 
 ## Recaps and long meetings in 0.1.8
 
@@ -27,7 +36,7 @@ In the simulated Chrome call, losing the verified page started a countdown. Reac
 | Check | Observed result |
 | --- | --- |
 | Release build | Native arm64 executable on macOS 27.3. The compiled release was repackaged with a SHA-256 verified 574,041,195-byte Whisper model. |
-| Swift test suite | 1011 tests passed in 137 suites in a serial run, including simulated call detection, source loss, manual stop, overlapping applications, app-only capture, configuration and per-session consent. |
+| Swift test suite | 1016 tests passed in 138 suites in a serial run, including simulated call detection, source loss, manual stop, overlapping applications, app-only capture, configuration and per-session consent. |
 | Meeting library | An isolated AppKit test opened the summary, switched to the transcript, changed meetings, pinned a meeting and searched its contents. A separate check reopened the library to verify pins and names persist without changing the transcript or original metadata. |
 | Meeting prompt | The offscreen panel has Record and Skip buttons, no default keyboard acceptance and no key focus. Simulations covered a skipped question, a 60-second timeout, a stale click, simultaneous callers, a failed start and lost permissions. The packaged workflow was checked against fresh, legacy, disabled and malformed settings. |
 | Automatic stop | Simulated calls included manual and approved starts, a reconnect during the countdown, a muted participant with an active output stream, an unavailable device list, a different active app, two Meet rooms and Chrome playback after leaving. The separate Google Meet result is documented above. |
@@ -46,16 +55,16 @@ In the simulated Chrome call, losing the verified page started a countdown. Reac
 | Timing limit | Whisper assigned the brief remote “Thank you” to the start of a segment containing seven seconds of leading silence. Its following sentence was timed correctly. Use timestamps to navigate and check the audio when the exact moment matters. |
 | Packaging | The local ad-hoc signature passed deep verification. The staged app and a fresh extraction of the ZIP also passed strict deep verification. The synced Documents folder adds FinderInfo to the top-level app directory, which prevents strict verification there. The app ran directly in that folder. |
 
-The locally packaged archive is **MeetFlow-mac-arm64.zip**. Its SHA-256 digest is `625bce955012191a0dca307ce81d963ba4dd32d2e324d46bd5fcc8da8084b6c3`. The app has no Apple notarization. Grant access only to the copy you intend to use.
+The locally packaged archive is **MeetFlow-mac-arm64.zip**. Its SHA-256 digest is `5f7f7661aa16f4ef8ef99451c6aa789fa5e963022cc7ad7a0b3d5b15e3ec3b99`. The app has no Apple notarization. Grant access only to the copy you intend to use.
 
 ## Reproduce the checks
 
-From the repository, set the path to your 0.1.8 bundle and run the following.
+From the repository, set the path to your 0.1.9 bundle and run the following.
 
 ```sh
 swift test --disable-automatic-resolution -j 3 --no-parallel
 python3 -B scripts/test_recap_review.py
-app=../MeetFlow-0.1.8/MeetFlow.app
+app=../MeetFlow-0.1.9/MeetFlow.app
 codesign --verify --deep "$app"
 python3 scripts/check-meetflow.py "$app" --two-tracks
 ```

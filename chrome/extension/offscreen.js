@@ -71,6 +71,12 @@
       if (stream.getTracks().length !== 1 || track?.readyState !== "live") {
         throw new Error("Expected a single live video track");
       }
+      // Ask Chrome to refresh a completely static tab at the same low rate.
+      // If it cannot, the frame counter still rejects held frames.
+      if (track.applyConstraints) {
+        try { await track.applyConstraints({frameRate: {min: 1, max: 1}}); } catch {}
+        if (current !== session) return {ok: false, error: "expired"};
+      }
       session.track = track;
       track.addEventListener("ended", () => stop(session, true), { once: true });
       track.addEventListener("mute", () => clearSamples(session));
