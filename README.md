@@ -12,7 +12,9 @@ Open [**Meeting library**](WORKFLOW.md#read-and-organize-your-meetings) from the
 
 **Meeting apps** lists the configured clients. One prompt setting covers Lark, Zoom, Tencent Meeting, VooV and Google Meet in Chrome. Record one call at a time. **Chrome Accessibility** is the additional permission for detecting Meet.
 
-[Keep Meet in a separate visible window](WORKFLOW.md#browse-during-a-google-meet-call) and browse in another. Switching away from the Meet tab pauses automatic snapshots and can end recording after 15 seconds. Chrome audio includes other audible tabs.
+To switch tabs during a Google Meet call, start recording and click [**MeetFlow Slides**](WORKFLOW.md#keep-a-google-meet-tab-connected-in-the-background) on the meeting tab. Wait for **Meet tab linked**. Leave automatic picture-in-picture off so the presentation stays in that tab. Other audible Chrome tabs can still enter the recording.
+
+Without a link, [keep Meet visible in its own window](WORKFLOW.md#browse-during-a-google-meet-call). Switching tabs can pause snapshots and stop recording after 15 seconds.
 
 ## Record only after approval
 
@@ -28,7 +30,7 @@ If prompted, click **Allow microphone** and approve the macOS request. Choose **
 
 ## Include key slides
 
-In **Setup** enable **Capture shared screens automatically** under English Codex notes and grant screen recording access. For Meet allow Accessibility and keep the full Chrome meeting tab visible. Click **Save** once. MeetFlow watches for remote presenter labels while recording and sends up to six selected stills with their text to Codex. The setting `summary.auto_scenes` defaults to false. You can stop checking or remove images on any call. [How selection and cleanup work](WORKFLOW.md#add-the-slides-to-your-recap).
+In **Setup** enable **Capture shared screens automatically** under English Codex notes and grant screen recording access. For Meet allow Accessibility and keep the full Chrome meeting tab visible until linked. Click **Save** once. MeetFlow watches for remote presenter labels while recording and sends up to six selected stills with their text to Codex. The setting `summary.auto_scenes` defaults to false. You can stop checking or remove images on any call. [How selection and cleanup work](WORKFLOW.md#add-the-slides-to-your-recap).
 
 During a recording, use **Live transcript** and the **Open** or **Hide** button. Use **Download** if the separate live model is missing. The full post-call transcript is independent.
 
@@ -42,13 +44,13 @@ The in-app Codex request has no calendar or document tools. An optional, separat
 2. Use `pending` for the list of new, completed, approved recordings. Use `read ID STAMP` for one recap and its opening and closing lines, or append `--at SECONDS` for an excerpt. Imports and unapproved sessions stay excluded.
 3. Pass a complete Markdown recap on standard input to `apply ID STAMP` or use `done ID STAMP` to leave it unchanged. The helper checks for changed files and consent, saves the prior text under `.meetflow-history/` before replacement and excludes reviewed sessions from future runs. Turning off notes disables review. Private backups remain local until removed.
 
-See [long meetings](WORKFLOW.md#long-meetings) for the storage and thermal limits. The experimental [MeetFlow Slides extension](chrome/README.md) can connect a Meet tab to the Mac app. A live call with a remote presenter still needs verification. Without a linked tab, keep the full Meet call visible in its own window.
+See [long meetings](WORKFLOW.md#long-meetings) for the storage and thermal limits. The experimental [MeetFlow Slides extension](chrome/README.md) captured background slides in a private Meet with a second window in Companion mode. [See the test results](VALIDATION.md#live-background-tab-check) for speech limitations and what remains to verify with an independent participant.
 
 ## First use
 
 Open **MeetFlow.app** (version 0.1.9) once previous recordings and processing are finished and the older copy has quit. If building from the source here, use the [build instructions](#cli-and-development) to produce **dist/MeetFlow.app**. Choose a permanent location before granting permissions and run one copy at a time.
 
-1. Click **Setup** (⌘,) and grant microphone access. **Play test tone** is optional. For Google Meet in Chrome, enable Accessibility and keep the call visible in its own window.
+1. Click **Setup** (⌘,) and grant microphone access. **Play test tone** is optional. For Google Meet in Chrome, enable Accessibility and keep the call visible until linked.
 2. Leave **Ask to record meetings** on. Optionally select **Open at login**. For a manual start, choose a client in Audio source or use Detect call.
 3. For automatic English notes, check that `codex login status` says `Logged in using ChatGPT`. Enable **Generate English notes with Codex**, then click **Save**. Leave notes off for local-only transcription.
 
@@ -93,6 +95,8 @@ python3 scripts/build-meetflow.py
 ```
 
 The result is `dist/MeetFlow.app`. Download Whisper within Setup or pass `--model /path/to/ggml-large-v3-turbo-q5_0.bin` to the build script to bundle a verified local copy. The [model manifest](Sources/amanu/Transcription/WhisperModelStore.swift) pins the download URL, byte length and SHA-256. The script signs locally and verifies the bundle. This is a personal build without Apple notarization. Rebuilding can require a fresh permission grant.
+
+For calls with long silent stretches, pass `--vad-model /path/to/ggml-silero-v6.2.0.bin` as well. This bundles the verified local speech detector and enables it by default in MeetFlow. An explicit `transcription.whisper.vad` value takes precedence. On existing builds without this model, enabling that option downloads the pinned 885 KB model once. Audio stays local.
 
 ## Lineage
 

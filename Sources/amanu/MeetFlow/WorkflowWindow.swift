@@ -133,7 +133,7 @@ struct WorkflowView: View {
 
     var meetGuidance: String {
         let seconds = rule.stopDelay.formatted(.number.precision(.fractionLength(0...1)))
-        return "Keep Meet selected in its own Chrome window. Switching tabs pauses snapshots and can stop recording after \(seconds)s. Audio from other tabs can be recorded."
+        return "To switch tabs, click MeetFlow Slides on the call tab and wait for “Meet tab linked”. Otherwise keep Meet visible in its own window. A hidden call can stop after \(seconds)s. Other Chrome tabs may be audible."
     }
 
     private var guidance: String {

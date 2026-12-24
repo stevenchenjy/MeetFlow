@@ -49,8 +49,15 @@ struct WhisperModelStore: Sendable {
 
     var directory: URL { store.directory }
     var manifest: Manifest { store.manifest }
+    // The profile reads this on every settings lookup. Verify the bytes at
+    // engine preparation time, exactly as for the bundled transcription model.
+    static let bundledVAD = Runtime.appBundle?.url(
+        forResource: vadManifest.fileName, withExtension: nil, subdirectory: "Models")
+
     private var bundled: URL? {
-        guard Home.current.usesMeetFlow, manifest.id == Self.defaultManifest.id else { return nil }
+        guard Home.current.usesMeetFlow else { return nil }
+        if manifest == Self.vadManifest { return Self.bundledVAD }
+        guard manifest == Self.defaultManifest else { return nil }
         return Runtime.appBundle?.url(forResource: manifest.fileName, withExtension: nil, subdirectory: "Models")
     }
 

@@ -7,6 +7,7 @@ Experimental companion for **MeetFlow 0.1.9** on macOS. It follows one approved 
 1. Keep this folder in a permanent location. With Chrome installed, double-click **Set up MeetFlow Slides.command**. It runs `python3 -I native/install.py`, opens Chrome’s extension page and reveals the extension folder. It requires a local Python 3.9+ interpreter.
 2. On `chrome://extensions`, enable **Developer mode**, choose **Load unpacked**, select **extension** and pin **MeetFlow Slides**. The helper allows only this extension ID.
 3. Quit older copies of MeetFlow after any call or processing ends. Launch the 0.1.9 app. Allow the usual microphone, screen and system audio, and Accessibility permissions if prompted. Keep Codex notes and automatic slides enabled.
+4. In Meet, choose **More options → Settings → General → Automatic picture-in-picture → Never automatically show**. A floating call can leave the recorded tab without presentation content.
 
 ### Each meeting
 
@@ -32,3 +33,8 @@ To remove, delete MeetFlow Slides from Chrome, then run `python3 -I native/insta
 ### Developer checks
 
 Run `node --test tests/*.test.mjs` and `python3 -B native/test_host.py`. For the isolated browser fixture, install Playwright in a development environment and set `MEETFLOW_TEST_CHROME` to a recent Chrome for Testing executable. Run `node tests/chromium.cjs` on macOS. The script uses a temporary Chrome profile and temporary home, intercepts the mock room and decoy requests locally, and simulates the Mac grant. It never joins a real meeting.
+
+For an end-to-end test on macOS, run `node tests/tab-recap.cjs` from this folder with the same browser setup. This starts a real Swift bridge in a temporary home. It checks that Vision reads two slides while the source tab is inactive. It also checks the decoy and size limits. No Codex request is made by default.
+
+- Add `--with-codex /path/to/MeetFlow.app` to send the two fictional slides and a built-in fictional transcript through the installed Codex CLI. This uses allowance.
+- To also test Whisper, append a path to the original fictional review clip. The script accepts only the specific SHA-256 pinned in the test. The clip is private to the test environment and excluded from Git. With both Whisper and Silero bundled, the test inserts 46 seconds of leading silence and 85 seconds of trailing silence and checks timestamps against the original timeline.

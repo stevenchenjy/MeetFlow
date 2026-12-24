@@ -37,7 +37,8 @@ enum MeetFlowProfile {
             && explicitlyEnabled(Config.value(.summaryAutoScenes, in: raw))
     }
 
-    static func resolve(_ raw: [String: Any]) -> [String: Any] {
+    static func resolve(_ raw: [String: Any],
+                        hasBundledVAD: Bool = WhisperModelStore.bundledVAD != nil) -> [String: Any] {
         var config = raw
         var auto = config["auto_record"] as? [String: Any] ?? [:]
         let allow = sources.map { $0.1 }
@@ -65,6 +66,13 @@ enum MeetFlowProfile {
         transcript["local_engine"] = "whisper"
         transcript["language_mode"] = transcript["language_mode"] ?? "auto"
         transcript["local_diarization"] = transcript["local_diarization"] as? Bool ?? false
+        // Only default to speech detection when it works offline. Preserve
+        // explicit choices and any language pin stored alongside the VAD flag.
+        if hasBundledVAD {
+            var whisper = transcript["whisper"] as? [String: Any] ?? [:]
+            whisper["vad"] = whisper["vad"] ?? true
+            transcript["whisper"] = whisper
+        }
         config["transcription"] = transcript
 
         var summary = config["summary"] as? [String: Any] ?? [:]

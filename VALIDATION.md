@@ -9,7 +9,14 @@ The [optional extension](chrome/README.md) was exercised in a temporary Chrome f
 - Before the grant, the extension refused to open a capture stream. After the grant, a red decoy tab was selected in the same window. The host received a blue frame from the background meeting tab and a new green frame when its slide changed. It sent no decoy image. A local presenter label stopped forwarding images. Navigating the original tab away ended the stream and cleared the packet.
 - A fully static fixture initially stalled because Chrome did not advance the video frame counter. Requesting one update per second fixed both slide arrivals in the static fixture. A frozen source still fails closed.
 - Thirteen Node tests cover the extension, ten Python tests cover the host, and five new Swift tests cover native integration, room identity and call-end behavior. The Swift suite separately fed an approved JPEG through the native selector and checked pause, renewal and revocation.
-- A real two-person call is still needed to verify live Meet labels, actual background rendering, picture-in-picture behavior, macOS Accessibility and a final recap in the same run. Use a dedicated visible window until that test passes on your setup.
+
+### Live background tab check
+
+- **Call and audio.** The built-in tone test passed. A private Google Meet triggered the recording prompt. The successful recording used **Record now** on the verified call with auto-stop active. Both connections used the same account on one Mac, with the cameras off and a second window in Companion mode. Automatic picture-in-picture was set to **Never automatically show**.
+- **Presentation.** With the extension linked and a red decoy active in the viewer window, the companion presented two different fictional slides and returned to the first. MeetFlow retained three scenes. The automatic recap cited the first slide at 00:00:51 and the second at 00:01:31, including both distinct sets of figures and codes. It contained no decoy marker. The grant, packet and temporary scene file cleared. Leaving Meet triggered automatic stop. A 151-second recording compressed from roughly 41 MB of raw audio to a 2.2 MiB stereo archive.
+- **Speech recovery.** The initial automatic transcript repeated a short phrase at 30-second intervals and missed the spoken decision. Reprocessing the same saved audio with local Silero voice detection recovered the decision and deadline. One owner's name was still wrong on the system channel. The second channel and original test clip confirmed it. The reviewed recap combined the corrected transcript with the screen details preserved in the first recap. This was a supervised correction.
+- **Repeatable check.** The [isolated browser test](chrome/tests/tab-recap.cjs) then ran with the packaged speech detector, two hidden slides and a prerecorded clip padded with 46 seconds of silence before speech and 85 seconds after. The unattended recap kept the 10% decision, the correct owner and deadline, and both screen references at the original offsets. The scene file and its metadata were removed.
+- **Limits.** The live test used a single account. A second person on another device, continuous captions and long calls remain unverified. Check names on important calls. A lost link still requires attention.
 
 ## Recaps and long meetings in 0.1.8
 
@@ -23,7 +30,7 @@ The [optional extension](chrome/README.md) was exercised in a temporary Chrome f
 
 Version 0.1.7 was tested with simulated call signals. In one run, each configured client prompted for approval, recorded only the approved source and stopped on disconnect. Tests also covered Zoom’s meeting helper and verified that unrelated windows stay excluded. The packaged workflow matched the existing profile and reproduced the expected app list for restricted profiles.
 
-In the simulated Chrome call, losing the verified page started a countdown. Reacquiring the same room in time kept the original recording. Losing it for the entire 15 seconds stopped recording even with Chrome audio playing. These tests do not establish live presentation capture in any client. The live and controlled tests below are separate.
+In the simulated Chrome call, losing the verified page started a countdown. Reacquiring the same room in time kept the original recording. Losing it for the entire 15 seconds stopped recording even with Chrome audio playing. These simulated tests exercise the watcher independently of live presentation capture. The live and controlled tests below are separate.
 
 ## Google Meet and Codex
 
@@ -36,7 +43,7 @@ In the simulated Chrome call, losing the verified page started a countdown. Reac
 | Check | Observed result |
 | --- | --- |
 | Release build | Native arm64 executable on macOS 27.3. The compiled release was repackaged with a SHA-256 verified 574,041,195-byte Whisper model. |
-| Swift test suite | 1016 tests passed in 138 suites in a serial run, including simulated call detection, source loss, manual stop, overlapping applications, app-only capture, configuration and per-session consent. |
+| Swift test suite | 1018 tests passed in 138 suites in a serial run, including simulated call detection, source loss, manual stop, overlapping applications, app-only capture, configuration and per-session consent. |
 | Meeting library | An isolated AppKit test opened the summary, switched to the transcript, changed meetings, pinned a meeting and searched its contents. A separate check reopened the library to verify pins and names persist without changing the transcript or original metadata. |
 | Meeting prompt | The offscreen panel has Record and Skip buttons, no default keyboard acceptance and no key focus. Simulations covered a skipped question, a 60-second timeout, a stale click, simultaneous callers, a failed start and lost permissions. The packaged workflow was checked against fresh, legacy, disabled and malformed settings. |
 | Automatic stop | Simulated calls included manual and approved starts, a reconnect during the countdown, a muted participant with an active output stream, an unavailable device list, a different active app, two Meet rooms and Chrome playback after leaving. The separate Google Meet result is documented above. |
@@ -91,6 +98,6 @@ With consent, enable automatic screen context in Setup, then start a meeting wit
 
 ## Limits
 
-The detector uses application audio activity and, for Meet, browser accessibility signals. A client update, a hidden tab, a device change or a muted join can affect detection. Any speech before clicking Record is excluded. The stop delay can include the seconds after a call. A voice message or mic test may look like a desktop meeting. The app cannot isolate a single Chrome tab or infer that everyone has consented.
+The detector uses application audio activity and, for Meet, browser accessibility signals. A client update, a hidden tab, a device change or a muted join can affect detection. Any speech before clicking Record is excluded. The stop delay can include the seconds after a call. A voice message or mic test may look like a desktop meeting. Chrome audio capture cannot isolate a single tab. The app cannot infer that everyone has consented.
 
 These tests do not establish battery use or transcript quality for hours-long calls, multiple overlapping voices, accents or noisy rooms. During real meetings, verify names, deadlines, percentages and speaker labels. The app does not measure the accounting of individual Codex requests.

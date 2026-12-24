@@ -6,7 +6,7 @@ MeetFlow uses the same setup every day. Whisper detects the spoken language on t
 
 **Meeting apps** in Setup lists the clients enabled in this profile. The defaults are Lark, Zoom, Tencent Meeting and VooV on the desktop, plus Google Meet in Chrome. One prompt setting covers them all. MeetFlow records one call at a time. If two apps are active, choose one under **Audio source**. **Chrome Accessibility** shows the extra permission for Meet detection only. It does not confirm that a slide was captured.
 
-Open MeetFlow and allow microphone access. Leave **Ask to record meetings** on in **Setup**. The app checks supported meeting apps locally while it runs. For Google Meet, allow Accessibility and keep the full call tab visible in a separate Chrome window. For a prompt after each login, enable **Open at login**.
+Open MeetFlow and allow microphone access. Leave **Ask to record meetings** on in **Setup**. The app checks supported meeting apps locally while it runs. For Google Meet, allow Accessibility and keep the full call tab visible until linked. For a prompt after each login, enable **Open at login**.
 
 1. Join your meeting. After about three seconds of a stable call signal, a small **Record this meeting?** panel appears near the top right of the display with the pointer. It leaves keyboard focus with your call.
 2. Once everyone agrees, click **Record**. Recording starts after the next check of that meeting. Nothing before approval is recorded. **Skip** or a minute without an answer dismisses the prompt. Use **Record now** if you change your mind.
@@ -25,6 +25,8 @@ Click **Meeting library** in the main panel or press **⌘L** while the panel is
 
 The optional MeetFlow Slides extension is experimental and needs MeetFlow 0.1.9 or newer. For one-time setup, run `python3 chrome/native/install.py` in the MeetFlow source folder. Open `chrome://extensions` in Google Chrome, turn on Developer mode, choose **Load unpacked** and select `chrome/extension`. Pin MeetFlow Slides. Keep the extension folder in place. Remove the extension and run `python3 chrome/native/install.py --uninstall` to uninstall the connection.
 
+In Meet, open **More options → Settings → General → Automatic picture-in-picture** and select **Never automatically show**. Moving the presentation to a floating window can leave the linked tab without slides.
+
 1. Start an approved recording with automatic slides enabled. Keep the full Meet tab selected until MeetFlow recognizes the room.
 2. Click **MeetFlow Slides** in Chrome or press **Option + Shift + M** on the call tab. Wait for the Mac panel to show **Meet tab linked** or a Meet tab slide count. If it fails, stay in the dedicated window described below.
 3. Switch to another tab. **ON** watches for a presentation, **SCAN** checks for a stable image and **LIVE** forwards a candidate to the local app. Check the app for the number retained. A browser badge alone cannot confirm the saved slides.
@@ -39,7 +41,8 @@ Without a linked extension, [drag the Meet tab into its own Chrome window](https
 | Situation | What happens |
 | --- | --- |
 | Meet stays visible in a dedicated window | MeetFlow can keep checking that window for stable shared slides while you work elsewhere. It saves up to six stills from the meeting view. |
-| You switch tabs in the Meet window | Automatic snapshots pause. A verified call can stop recording after about 15 seconds without its call controls. Return to the same Meet tab before the countdown expires. |
+| **Meet tab linked** appears | You can switch tabs. The extension continues checking the approved Meet tab. Keep the presentation in that tab. |
+| You switch tabs without a link | Automatic snapshots pause. A verified call can stop recording after about 15 seconds without its call controls. Return to the same Meet tab before the countdown expires. |
 | You use the manual window picker | Any tab shown in that window can enter the recap. Keep unrelated content out of that window. |
 
 ## Record a floating Google Meet window
@@ -53,7 +56,7 @@ Without a linked extension, [drag the Meet tab into its own Chrome window](https
 
 Set this up once, outside a call. Go to **Setup**, leave **Generate English notes with Codex** on, and enable **Capture shared screens automatically**. Click **Allow screen recording** if needed. In macOS, grant MeetFlow access to screen and system audio. If asked to relaunch, reopen Setup and confirm the switch is on. For Google Meet, also click **Request access** in the Chrome Accessibility row and grant Accessibility. Click **Save**. Screen capture starts only during a recording you approve or start yourself.
 
-Once a recording starts, leave the meeting visible. For Google Meet, use the full call tab in its own Chrome window. A small floating speaker window alone will not work for automatic scenes. MeetFlow checks the recorded app for a single meeting window and reads presenter labels on this Mac. It keeps slides only after detecting a remote presenter. No window picker is required for automatic capture.
+Keep the meeting visible unless you have linked the Google Meet tab. A small floating speaker window alone will not work for automatic scenes. MeetFlow checks the recorded app for a single meeting window and reads presenter labels on this Mac. It keeps slides only after detecting a remote presenter. No window picker is required for automatic capture.
 
 - **Watching for shares** means no remote presentation is confirmed. **Presenting** shows the current number of scenes. The counter can stay at zero until the slide is stable and legible.
 - **Waiting for meeting window** means MeetFlow could not verify a single window for capture. Snapshots pause. Keep the full call visible and close any duplicate view of the same meeting. If you see a countdown, return to the same Meet tab before it expires.
@@ -85,7 +88,7 @@ Click **Setup** (⌘,). Meeting prompts and notes are independent. Automatic scr
 - **Ask to record meetings** watches Zoom, Lark, Tencent Meeting, VooV and Google Meet. Allow microphone access. **Play test tone** is optional. Pause other playback during the short test. The test briefly captures system playback and deletes its file. Manual starts can skip the test.
 - **Generate English notes with Codex** sends new transcripts and meeting context to OpenAI through your ChatGPT login. Audio stays local. Check workplace rules and participant consent before enabling either switch.
 
-For automatic Google Meet detection, click **Request access** to grant Accessibility access to MeetFlow. Keep the full Meet tab visible in a separate Chrome window. The detector looks for a room URL and a leave button. A floating window alone can be missed. Manual Chrome audio recording works without Accessibility. Automatic screen detection for Chrome always needs it.
+For automatic Google Meet detection, click **Request access** to grant Accessibility access to MeetFlow. Keep the full Meet tab visible until linked. The detector looks for a room URL and a leave button. A floating window alone can be missed. Manual Chrome audio recording works without Accessibility. Automatic screen detection for Chrome always needs it.
 
 Click **Save**. The main panel displays your current prompt and notes settings. **Open at login** is optional and applies immediately. If an update prompts for permission again, grant it to the current copy of MeetFlow.
 

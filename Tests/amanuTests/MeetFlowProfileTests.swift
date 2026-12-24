@@ -3,6 +3,26 @@ import Testing
 @testable import amanu
 
 struct MeetFlowProfileTests {
+    @Test("Speech detection defaults on only when Silero is bundled", arguments: [false, true])
+    func speechDetectionDefault(bundled: Bool) {
+        let raw: [String: Any] = ["transcription": ["whisper": ["language": "en"]]]
+        let resolved = MeetFlowProfile.resolve(raw, hasBundledVAD: bundled)
+        #expect(Config.flag(.whisperVAD, in: resolved) == bundled)
+        let transcript = resolved["transcription"] as? [String: Any]
+        let whisper = transcript?["whisper"] as? [String: Any]
+        #expect(whisper?["language"] as? String == "en")
+        #expect(Config.value(.whisperVAD, in: raw) == nil)
+    }
+
+    @Test("An explicit speech detection choice wins over the bundle default", arguments: [false, true])
+    func speechDetectionOverride(enabled: Bool) {
+        let raw: [String: Any] = ["transcription": ["whisper": ["vad": enabled]]]
+        for bundled in [false, true] {
+            let resolved = MeetFlowProfile.resolve(raw, hasBundledVAD: bundled)
+            #expect(Config.flag(.whisperVAD, in: resolved) == enabled)
+        }
+    }
+
     @Test("The personal profile is off until authorized and isolated from upstream storage")
     func firstRun() throws {
         let home = Home.consentFixture()

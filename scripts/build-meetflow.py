@@ -12,24 +12,35 @@ Path = pathlib.Path
 repo = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--model", type=Path, help="Bundle the pinned whisper.cpp Q5 turbo model")
+parser.add_argument("--vad-model", type=Path, help="Bundle the pinned Silero VAD model for offline speech detection")
 parser.add_argument("--configuration", choices=["debug", "release"], default="release")
 parser.add_argument("--jobs", default="4", type=int)
 parser.add_argument("--binary", type=Path, help="Repackage a previously built local amanu executable")
 opt = parser.parse_args()
-model_name = "ggml-large-v3-turbo-q5_0.bin"
-expected = "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2"
+# Keep the file names, byte counts and SHA-256 pins in sync with WhisperModelStore.swift.
+models = [
+    (opt.model, "ggml-large-v3-turbo-q5_0.bin", 574_041_195,
+     "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2"),
+    (opt.vad_model, "ggml-silero-v6.2.0.bin", 885_098,
+     "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"),
+]
+
 def run(*cmd):
     subprocess.run(cmd, check=True, cwd=repo)
 def sign(path, *args):
     run("codesign", "--verbose=4", "--force", "--sign", "-", "--timestamp=none", *args, path)
 
-if opt.model:
+for source, name, size, expected in models:
+    if source is None:
+        continue
+    if not source.is_file() or source.stat().st_size != size:
+        raise SystemExit(f"Expected {size} bytes for {name}. See WhisperModelStore.swift.")
     digest = hashlib.sha256()
-    with opt.model.open("rb") as model:
+    with source.open("rb") as model:
         for chunk in iter(lambda: model.read(1024 * 1024), b""):
             digest.update(chunk)
     if digest.hexdigest() != expected:
-        raise SystemExit("Incorrect Whisper model digest. See WhisperModelStore.swift.")
+        raise SystemExit(f"Incorrect digest for {name}. See WhisperModelStore.swift.")
 build = ["swift", "build", "--disable-automatic-resolution", "-c", opt.configuration, "-j", str(opt.jobs)]
 if opt.binary:
     binary = opt.binary.resolve(strict=True)
@@ -75,9 +86,10 @@ with tempfile.TemporaryDirectory(prefix="meetflow-package-") as build_dir:
         ("Sparkle/Vendor/ed25519-sparkle/license.txt", "ed25519-sparkle"),
     ]:
         shutil.copy2(repo / ".build/checkouts" / src, licenses / (name + "-LICENSE"))
-    if opt.model:
-        (resources / "Models").mkdir()
-        shutil.copyfile(opt.model, resources / "Models" / model_name)
+    for source, name, _, _ in models:
+        if source is not None:
+            (resources / "Models").mkdir(exist_ok=True)
+            shutil.copyfile(source, resources / "Models" / name)
     for name in ["CTranscribe", "whisper", "Sparkle"]:
         paths = list((repo / ".build/artifacts").glob(f"*/**/macos-arm64_x86_64/{name}.framework"))
         src = next(p for p in paths if "extract" not in p.parts)
