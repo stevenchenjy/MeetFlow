@@ -1,8 +1,10 @@
 # Keeping shared slides when switching Chrome tabs
 
-**Today**, keep Meet selected in its own visible, unminimized window and browse in another. Automatic capture verifies the room and window before and after each snapshot. Switching tabs in the Meet window can suspend snapshots and end a verified recording after roughly 15 seconds without call controls. The manual window picker can capture any visible tab in that window. See the [current workflow](../WORKFLOW.md#browse-during-a-google-meet-call).
+The first [experimental companion](../chrome/README.md) is available with MeetFlow 0.1.9. A live remote presentation remains an acceptance test.
 
-## Proposed Chrome companion
+**Without the companion**, keep Meet selected in its own visible, unminimized window and browse in another. Automatic capture verifies the room and window before and after each snapshot. Switching tabs in the Meet window can suspend snapshots and end a verified recording after roughly 15 seconds without call controls. The manual window picker can capture any visible tab in that window. See the [current workflow](../WORKFLOW.md#browse-during-a-google-meet-call).
+
+## Chrome companion design
 
 Bind capture to one rendered Meet tab using a Manifest V3 extension on Chrome 116 or newer. The stream can follow the tab into the background. Slide visibility still depends on Meet’s layout, which [automatic picture-in-picture](https://support.google.com/meet/answer/13665919?hl=en) can change. A live stream alone cannot guarantee fresh slides.
 

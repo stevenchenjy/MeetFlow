@@ -46,8 +46,10 @@ enum GoogleMeetMonitor {
         var generation = 0
         var checking = false
         var checkedAt = Date.distantPast
-        // Process-local hash only. Never persist the room URL or identifier.
-        var room: Int?
+        // Retain just the verified room code in memory. Only the process-local
+        // hash reaches the meeting detector. The optional native bridge requests
+        // the exact code only for an approved recording, never the page URL.
+        var room: String?
     }
     private static let state = OSAllocatedUnfairLock(initialState: ScanState())
 
@@ -89,14 +91,22 @@ enum GoogleMeetMonitor {
                 }
             }
             guard let room = snapshot.room, (0...2).contains(age) else { return (.unverified, nil) }
-            return (.inCall, room)
+            return (.inCall, room.hashValue)
         }
     }
 
-    private static func scan(pid: pid_t) -> Int? {
+    static func verifiedCode(matching identity: Int) -> String? {
+        state.withLock { snapshot in
+            guard let room = snapshot.room, room.hashValue == identity,
+                  (0...2).contains(Date().timeIntervalSince(snapshot.checkedAt)) else { return nil }
+            return room
+        }
+    }
+
+    private static func scan(pid: pid_t) -> String? {
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, 0.12)
-        return confirmedRoom(
+        return confirmedCode(
             windows: elements(app, kAXWindowsAttribute, limit: 12),
             roleOf: { element in
                 AXUIElementSetMessagingTimeout(element, 0.12)
@@ -128,10 +138,18 @@ enum GoogleMeetMonitor {
         windows: [Node], roleOf: (Node) -> String?, urlOf: (Node) -> URL?,
         isLeave: (Node) -> Bool, children: (Node, Int) -> [Node]
     ) -> Int? {
+        confirmedCode(windows: windows, roleOf: roleOf, urlOf: urlOf, isLeave: isLeave,
+                      children: children)?.hashValue
+    }
+
+    private static func confirmedCode<Node>(
+        windows: [Node], roleOf: (Node) -> String?, urlOf: (Node) -> URL?,
+        isLeave: (Node) -> Bool, children: (Node, Int) -> [Node]
+    ) -> String? {
         let deadline = ContinuousClock.now.advanced(by: .milliseconds(650))
         // Search breadth first. A non-Meet page is a leaf. Never descend
         // into its content or use a button from one tab to validate another.
-        var queue = windows.map { (element: $0, room: Int?.none) }
+        var queue = windows.map { (element: $0, room: String?.none) }
         var index = 0
         while index < queue.count && index < 1400 && ContinuousClock.now < deadline {
             let item = queue[index]
@@ -141,7 +159,7 @@ enum GoogleMeetMonitor {
             var room = item.room
             if role == "AXWebArea" {
                 guard room == nil, let url = urlOf(element), isRoom(url) else { continue }
-                room = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")).hashValue
+                room = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
             } else if role == kAXButtonRole || role == kAXMenuButtonRole {
                 if let room, isLeave(element) { return room }
                 continue

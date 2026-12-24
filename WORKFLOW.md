@@ -21,9 +21,20 @@ Click **Meeting library** in the main panel or press **⌘L** while the panel is
 - **Pin** keeps a meeting at the top. **Pinned** shows only your pins. **Rename** changes the title in the library. Clear the name to restore the original.
 - **Copy summary** copies the original Markdown. You can read earlier summaries immediately. Each meeting still has one local `summary.md`, with its title and pin saved separately in `.meetflow-library.json`. Organizing and reading your library use no Codex quota.
 
+## Keep a Google Meet tab connected in the background
+
+The optional MeetFlow Slides extension is experimental and needs MeetFlow 0.1.9 or newer. For one-time setup, run `python3 chrome/native/install.py` in the MeetFlow source folder. Open `chrome://extensions` in Google Chrome, turn on Developer mode, choose **Load unpacked** and select `chrome/extension`. Pin MeetFlow Slides. Keep the extension folder in place. Remove the extension and run `python3 chrome/native/install.py --uninstall` to uninstall the connection.
+
+1. Start an approved recording with automatic slides enabled. Keep the full Meet tab selected until MeetFlow recognizes the room.
+2. Click **MeetFlow Slides** in Chrome or press **Option + Shift + M** on the call tab. Wait for the Mac panel to show **Meet tab linked** or a Meet tab slide count. If it fails, stay in the dedicated window described below.
+3. Switch to another tab. **ON** watches for a presentation, **SCAN** checks for a stable image and **LIVE** forwards a candidate to the local app. Check the app for the number retained. A browser badge alone cannot confirm the saved slides.
+4. Clicking again disconnects the extension. The Mac app manages audio and still hears other audible Chrome tabs. Keep Meet visible when disconnected. A pause, reload, room change, capture loss or critical heat may require reconnecting from the Meet tab. Stopping recording revokes access.
+
+The extension checks the tab for recognizable call controls and presenter labels. Changes to Meet, picture-in-picture, hidden controls or an inactive video surface can cause missed slides. It captures the rendered tab, which may contain participant names, faces and messages. Keep unrelated information out of view. The local bridge holds a short-lived recording grant, room code and at most one current candidate image under `~/.config/meetflow/chrome-bridge/`. The app keeps its normal six-image limit for the recap.
+
 ## Browse during a Google Meet call
 
-Before recording, [drag the Meet tab into its own Chrome window](https://support.google.com/chrome/answer/2391819?co=GENIE.Platform%3DDesktop&hl=en). Keep that window visible with Meet selected and browse in a second window. Silence other Chrome audio. The recorder can hear other tabs in either window.
+Without a linked extension, [drag the Meet tab into its own Chrome window](https://support.google.com/chrome/answer/2391819?co=GENIE.Platform%3DDesktop&hl=en). Keep that window visible with Meet selected and browse in a second window. Silence other Chrome audio. The recorder can hear other tabs in either window.
 
 | Situation | What happens |
 | --- | --- |
@@ -88,7 +99,7 @@ Click **Save**. The main panel displays your current prompt and notes settings. 
 
 ## After a call
 
-For a desktop client, the app checks that the original client’s input and output streams have stopped and that remote audio is quiet. A quiet conversation alone does not end the recording. A client that keeps audio devices open after leaving can delay detection. For a verified Meet, losing the call controls for about 15 seconds can trigger a stop even if other Chrome tabs are audible. Keep Meet visible in its own window. A hidden tab or lost Accessibility permission can end a recording early.
+For a desktop client, the app checks that the original client’s input and output streams have stopped and that remote audio is quiet. A quiet conversation alone does not end the recording. A client that keeps audio devices open after leaving can delay detection. For a verified Meet without a linked tab, losing the call controls for about 15 seconds can trigger a stop even if other Chrome tabs are audible. Keep Meet visible in its own window. A hidden tab or lost Accessibility permission can end a recording early.
 
 Even short approved recordings are kept. The duration limit, sleep or a lost audio source can end a session. Check both ends of important calls.
 

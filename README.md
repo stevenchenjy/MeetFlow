@@ -42,11 +42,11 @@ The in-app Codex request has no calendar or document tools. An optional, separat
 2. Use `pending` for the list of new, completed, approved recordings. Use `read ID STAMP` for one recap and its opening and closing lines, or append `--at SECONDS` for an excerpt. Imports and unapproved sessions stay excluded.
 3. Pass a complete Markdown recap on standard input to `apply ID STAMP` or use `done ID STAMP` to leave it unchanged. The helper checks for changed files and consent, saves the prior text under `.meetflow-history/` before replacement and excludes reviewed sessions from future runs. Turning off notes disables review. Private backups remain local until removed.
 
-See [long meetings](WORKFLOW.md#long-meetings) for the storage and thermal limits. The [Chrome background capture design](docs/meet-background-capture.md) describes a proposed extension. The current Mac build still needs Meet to stay visible in its own window.
+See [long meetings](WORKFLOW.md#long-meetings) for the storage and thermal limits. The experimental [MeetFlow Slides extension](chrome/README.md) can connect a Meet tab to the Mac app. A live call with a remote presenter still needs verification. Without a linked tab, keep the full Meet call visible in its own window.
 
 ## First use
 
-Open **MeetFlow.app** (version 0.1.8) once previous recordings and processing are finished and the older copy has quit. If building from the source here, use the [build instructions](#cli-and-development) to produce **dist/MeetFlow.app**. Choose a permanent location before granting permissions and run one copy at a time.
+Open **MeetFlow.app** (version 0.1.9) once previous recordings and processing are finished and the older copy has quit. If building from the source here, use the [build instructions](#cli-and-development) to produce **dist/MeetFlow.app**. Choose a permanent location before granting permissions and run one copy at a time.
 
 1. Click **Setup** (⌘,) and grant microphone access. **Play test tone** is optional. For Google Meet in Chrome, enable Accessibility and keep the call visible in its own window.
 2. Leave **Ask to record meetings** on. Optionally select **Open at login**. For a manual start, choose a client in Audio source or use Detect call.

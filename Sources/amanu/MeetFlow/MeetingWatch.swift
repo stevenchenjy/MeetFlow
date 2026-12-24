@@ -8,6 +8,8 @@ final class MeetingWatch {
     typealias Settings = Config.AutoRecordSettings
     var ask: ((String, @escaping (Bool) -> Void) -> Void)?
     var dismiss: (() -> Void)?
+    var verifiedTab: ((Int) -> Void)?
+    var linkedTabIsLive: ((Int) -> Bool)?
     private(set) var status = "Watching for meetings"
     private(set) var sourceStatus = "Checking for call end"
 
@@ -57,6 +59,7 @@ final class MeetingWatch {
         let call = Call(family, mic)
         recording = call
         verified = mic?.families.contains(family) == true
+        if verified, let room = call.room { verifiedTab?(room) }
         linked = verified || mic?.outputFamilies.contains(family) == true
             || (family == GoogleMeetMonitor.bundleID && mic?.meetStatus != nil)
         missingSince = nil
@@ -166,6 +169,7 @@ final class MeetingWatch {
                 recording = call
                 handled.insert(call)
             }
+            if let room = call.room, mic.meetRoom == room { verifiedTab?(room) }
         }
         verified = verified || confirmed
         let hasAudio = browser ? mic.meetStatus != nil : mic.outputFamilies.contains(call.family)
@@ -179,6 +183,15 @@ final class MeetingWatch {
         // can only be tracked by audio. For a verified room the Leave control
         // is stronger evidence than music coming from another browser tab.
         let followRoom = browser && verified
+        // A fresh heartbeat may replace a hidden Leave button only while
+        // Chrome still has audio. Room changes and disconnects win above.
+        if followRoom, mic.meetStatus == .unverified, let room = call.room,
+           linkedTabIsLive?(room) == true {
+            missingSince = nil
+            sourceStatus = "Meet tab linked · Auto-stop on"
+            status = "Meeting in progress"
+            return .none
+        }
         if confirmed || (!followRoom && hasAudio) {
             missingSince = nil
             sourceStatus = browser && !verified ? "Auto-stop on audio disconnect" : "Auto-stop on"

@@ -432,6 +432,14 @@ final class AppController {
             self?.meetingPrompt.show(appName: name, respond: answer)
         }
         autoRecord.meetingWatch?.dismiss = { [weak self] in self?.meetingPrompt.dismiss() }
+        autoRecord.meetingWatch?.verifiedTab = { [weak self] identity in
+            guard let self, self.session?.isPaused == false, self.session?.summaryAllowed == true,
+                  let room = GoogleMeetMonitor.verifiedCode(matching: identity) else { return }
+            self.screen?.offerTabLink(room: room)
+        }
+        autoRecord.meetingWatch?.linkedTabIsLive = { [weak self] identity in
+            self?.screen?.hasLiveTab(identity: identity) == true
+        }
         autoRecord.currentSession = { [weak self] in self?.session }
         autoRecord.startRecording = { [weak self] trigger, context in
             self?.startSession(trigger: trigger, context: context) ?? false

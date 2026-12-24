@@ -549,13 +549,19 @@ final class StatusWindow {
             screenAction.toolTip = "Stop checking for shares for this meeting. Keep any selected scenes."
             let suffix = status.count > 0 ? " · " + count : ""
             switch phase {
-            case .waiting: screenLabel.stringValue = "Watching for shares" + suffix
+            case .waiting:
+                screenLabel.stringValue = (status.linkedTab ? "Meet tab linked" : "Watching for shares") + suffix
             case .presenting:
-                screenLabel.stringValue = "Presenting · " + count
+                screenLabel.stringValue = (status.linkedTab ? "Meet tab · " : "Presenting · ") + count
                 screenLabel.textColor = .systemBlue
             case .unavailable:
-                screenLabel.stringValue = "Waiting for meeting window" + suffix
-                screenLabel.toolTip = "Snapshots paused. Keep the call visible. Switching away from the Meet tab can stop the recording."
+                if status.linkedTab {
+                    screenLabel.stringValue = "Meet tab disconnected" + suffix
+                    screenLabel.toolTip = "Return to Google Meet and click the MeetFlow extension to reconnect."
+                } else {
+                    screenLabel.stringValue = "Waiting for meeting window" + suffix
+                    screenLabel.toolTip = "Snapshots paused. Keep the call visible. Switching away from the Meet tab can stop the recording."
+                }
             case .screenPermission: screenLabel.stringValue = "Allow screen access in Setup"
             case .browserPermission: screenLabel.stringValue = "Allow Meet access in Setup"
             case .cooling:

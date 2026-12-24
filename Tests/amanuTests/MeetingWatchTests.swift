@@ -248,6 +248,30 @@ struct MeetingWatchTests {
         #expect(r.offers.count == 1)
     }
 
+    @Test("A linked hidden tab keeps its approved room alive only with Chrome audio")
+    func tabHeartbeat() throws {
+        let r = Rig()
+        r.watch.linkedTabIsLive = { $0 == 12 }
+        r.offer(meet, room: 12)
+        try r.accept()
+        r.tick(1)
+        r.signal([])
+        r.mic.meetStatus = .unverified
+        r.tick()
+        r.tick(30)
+        #expect(r.stops.isEmpty)
+        #expect(r.watch.sourceStatus.contains("Meet tab linked"))
+        r.signal([meet], room: 14)
+        r.tick()
+        #expect(r.stops == ["call-ended"])
+        r.signal([meet], room: 12)
+        r.manual(meet)
+        r.signal([])
+        r.tick()
+        r.tick(15)
+        #expect(r.stops == ["call-ended", "call-ended"])
+    }
+
     @Test("A verified Meet ends despite other Chrome playback, room changes stop immediately")
     func meetStops() throws {
         let r = Rig()
