@@ -558,6 +558,9 @@ final class StatusWindow {
                 screenLabel.toolTip = "Snapshots paused. Keep the call visible. Switching away from the Meet tab can stop the recording."
             case .screenPermission: screenLabel.stringValue = "Allow screen access in Setup"
             case .browserPermission: screenLabel.stringValue = "Allow Meet access in Setup"
+            case .cooling:
+                screenLabel.stringValue = "Slides paused while Mac cools" + suffix
+                screenLabel.toolTip = "Audio recording continues. MeetFlow will resume automatic snapshots when your Mac cools."
             }
         case .ready:
             screenAction.title = status.count == 0 ? "Add screen context…" : "Add more…"

@@ -45,7 +45,7 @@ enum ShareWindow {
     }
 
     enum Observation: Sendable {
-        case needsScreenAccess, needsMeetAccess, unavailable, waiting
+        case needsScreenAccess, needsMeetAccess, unavailable, waiting, cooling
         case presentation(Identity, CGImage)
     }
 
@@ -115,6 +115,7 @@ enum ShareWindow {
             else { MeetWindowProbe.log.debug("No matching capture target"); return .unavailable }
             guard initial.evidence != .local else { return .waiting }
             try Task.checkCancellation()
+            guard AutomaticScenes.Pace.current != .paused else { return .cooling }
             guard Config.autoScenesEnabled(), CGPreflightScreenCaptureAccess() else { return .needsScreenAccess }
             let filter = SCContentFilter(desktopIndependentWindow: initial.window)
             let size = filter.contentRect.size
@@ -147,7 +148,9 @@ enum ShareWindow {
             }
             // Only status strips are read for non-presenting calls. Never pass
             // an ordinary call frame to the slide sampler or the recap.
-            let badge = ShareEvidence.detect(in: image)
+            try Task.checkCancellation()
+            guard AutomaticScenes.Pace.current != .paused else { return .cooling }
+            let badge = autoreleasepool { ShareEvidence.detect(in: image) }
             guard eligible(before: initial.identity, after: final.identity,
                            signals: [initial.evidence, final.evidence, badge]) else { return .waiting }
             return .presentation(final.identity, image)

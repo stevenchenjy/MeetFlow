@@ -48,6 +48,41 @@ struct SceneSamplerTests {
         #expect(requests == 1)
     }
 
+    @Test("Two hours of simulated slides stay bounded and avoid repeating full slide OCR")
+    func twoHours() throws {
+        var sampler = SceneSampler()
+        var requests = 0
+        var peak = 0
+        for minute in 0..<120 {
+            try autoreleasepool {
+                // Seven bars encode the minute. Every minute has a distinct slide.
+                let context = try #require(CGContext(
+                    data: nil, width: 480, height: 270, bitsPerComponent: 8, bytesPerRow: 0,
+                    space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+                context.setFillColor(gray: 1, alpha: 1)
+                context.fill(CGRect(x: 0, y: 0, width: 480, height: 270))
+                context.setFillColor(gray: 0, alpha: 1)
+                for bit in 0..<7 where (minute + 1) & (1 << bit) != 0 {
+                    context.fill(CGRect(x: 24 + bit * 60, y: 50, width: 46, height: 160))
+                }
+                let frame = try #require(context.makeImage())
+                for step in stride(from: 0, to: 60, by: 3) {
+                    let selected = sampler.sample(frame, seconds: 60 * minute + step) { _ in
+                        requests += 1
+                        return "Budget review for project \(minute)"
+                    }
+                    if let selected {
+                        peak = max(peak, selected.count)
+                        let bytes = try JSONEncoder().encode(selected).count
+                        #expect(bytes <= 4_000_000)
+                    }
+                }
+            }
+        }
+        #expect(peak == 6)
+        #expect(requests == 120)
+    }
+
     @Test("Six chronological scenes favor a detailed financial slide over filler")
     func bounded() throws {
         var sampler = SceneSampler()

@@ -9,6 +9,50 @@ struct AutomaticScenesTests {
     private let original = ShareWindow.Identity(window: 9, pid: 20, room: "room-a")
     private let changed = ShareWindow.Identity(window: 9, pid: 20, room: "room-b")
 
+    @Test("Idle checks back off while active shares stay inside the nine-second stability window")
+    func cadence() {
+        typealias Pace = AutomaticScenes.Pace
+        let regular = Pace(thermal: .nominal, lowPower: false)
+        #expect(regular.interval(after: .presenting) == .seconds(3))
+        #expect(regular.interval(after: .waiting) == .seconds(6))
+        #expect(regular.interval(after: .screenPermission) == .seconds(15))
+        for reduced in [Pace(thermal: .nominal, lowPower: true), Pace(thermal: .serious, lowPower: false)] {
+            #expect(reduced.interval(after: .presenting) == .seconds(6))
+            #expect(reduced.interval(after: .waiting) == .seconds(12))
+            #expect(reduced.interval(after: .unavailable) == .seconds(12))
+        }
+    }
+
+    @Test("Critical heat skips capture, then resumes with two fresh samples and keeps earlier highlights")
+    func cooling() async throws {
+        let hot = AutomaticScenes.Pace(thermal: .critical, lowPower: true)
+        let skipped = await hot.observe(chrome, pinned: original) { _, _ in
+            Issue.record("Capture must not run during critical thermal pressure")
+            return .waiting
+        }
+        let context = try #require(CGContext(
+            data: nil, width: 640, height: 480, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        context.setFillColor(gray: 1, alpha: 1)
+        context.fill(CGRect(x: 30, y: 20, width: 520, height: 220))
+        let one = ShareWindow.Observation.presentation(original, try #require(context.makeImage()))
+        context.fill(CGRect(x: 30, y: 270, width: 520, height: 180))
+        let two = ShareWindow.Observation.presentation(original, try #require(context.makeImage()))
+        var sampler = AutomaticScenes()
+        let first: (CGImage) -> String? = { _ in "Quarterly revenue 2026" }
+        let second: (CGImage) -> String? = { _ in "Next quarter forecast 2027" }
+        _ = sampler.update(one, seconds: 0, recognize: first)
+        #expect(sampler.update(one, seconds: 6, recognize: first).1?.count == 1)
+        _ = sampler.update(two, seconds: 12, recognize: second)
+        let pause = sampler.update(skipped, seconds: 15)
+        #expect(pause.0 == .cooling && pause.1 == nil)
+        #expect(sampler.pinned == original)
+        let resumed = await AutomaticScenes.Pace.reduced.observe(chrome, pinned: original) { _, _ in two }
+        #expect(sampler.update(resumed, seconds: 21, recognize: second).1 == nil)
+        let selected = sampler.update(resumed, seconds: 27, recognize: second).1
+        #expect(selected?.map(\.seconds) == [0, 21])
+    }
+
     @Test("The audio family, main window size and meeting title must agree")
     func candidates() {
         func accepts(_ family: String, _ bundle: String, _ title: String, width: Int = 1024) -> Bool {
@@ -92,7 +136,7 @@ struct AutomaticScenesTests {
         let home = Home.consentFixture()
         defer { try? FileManager.default.removeItem(at: home.url) }
         try await Home.$scoped.withValue(home) {
-            let monitor = MeetingScreen(started: Date(), scan: { _, _ in .needsMeetAccess })
+            let monitor = MeetingScreen(started: Date(), pacing: { .regular }, scan: { _, _ in .needsMeetAccess })
             try home.writeConfig(["summary": ["enabled": true]])
             monitor.beginAutomatic(families: [chrome])
             #expect(!monitor.monitoring)

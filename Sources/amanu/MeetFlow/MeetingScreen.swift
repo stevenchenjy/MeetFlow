@@ -27,13 +27,16 @@ final class MeetingScreen {
     private var automaticFamily: String?
     private var pinned: ShareWindow.Identity?
     private let scan: AutomaticScenes.Scan
+    private let pacing: @Sendable () -> AutomaticScenes.Pace
     var monitoring: Bool { loop != nil }
     private var scenes: [MeetingScene] = []
     private(set) var status = Status()
     var changed: (Status) -> Void = { _ in }
 
     init(started: Date, source: any MeetingFrameSource = WindowFrames(),
+         pacing: @escaping @Sendable () -> AutomaticScenes.Pace = { .current },
          scan: @escaping AutomaticScenes.Scan = { await ShareWindow.observe($0, pinned: $1) }) {
+        self.pacing = pacing
         self.scan = scan
         self.started = started
         self.source = source
@@ -57,21 +60,30 @@ final class MeetingScreen {
         token = id
         let earlier = scenes
         let allowed = Home.current
-        loop = Task.detached(priority: .utility) { [weak self, started, pinned, scan] in
+        loop = Task.detached(priority: .utility) { [weak self, started, pinned, scan, pacing] in
             await Home.$scoped.withValue(allowed) {
                 var sampler = AutomaticScenes(pinned: pinned)
                 while !Task.isCancelled, Config.autoScenesEnabled() {
                     let clock = ContinuousClock.now
-                    let frame = await scan(family, sampler.pinned)
-                    guard !Task.isCancelled, Config.autoScenesEnabled() else { break }
-                    let elapsed = max(0, Int(Date().timeIntervalSince(started)))
-                    let (mode, selected) = sampler.update(frame, seconds: elapsed)
+                    let pace = pacing()
+                    // Release the full frame and transient OCR objects before
+                    // publishing or sleeping. Keep only the selected JPEGs.
+                    let mode: AutomaticScenes.State
+                    let selected: [MeetingScene]?
+                    do {
+                        let frame = await pace.observe(family, pinned: sampler.pinned, scan: scan)
+                        guard !Task.isCancelled, Config.autoScenesEnabled() else { break }
+                        let elapsed = max(0, Int(Date().timeIntervalSince(started)))
+                        (mode, selected) = autoreleasepool {
+                            sampler.update(pacing() == .paused ? .cooling : frame, seconds: elapsed)
+                        }
+                    }
                     guard !Task.isCancelled else { return }
                     let result = selected.map { Array((earlier + $0).suffix(6)) }
                     await self?.publish(mode, result, pinned: sampler.pinned, id: id)
                     do {
-                        try await Task.sleep(until: max(clock.advanced(by: .seconds(3)),
-                                                        .now.advanced(by: .milliseconds(250))), clock: .continuous)
+                        try await Task.sleep(until: max(clock.advanced(by: pace.interval(after: mode)),
+                                                        .now.advanced(by: .seconds(1))), clock: .continuous)
                     } catch { return }
                 }
                 await self?.revoke(id)

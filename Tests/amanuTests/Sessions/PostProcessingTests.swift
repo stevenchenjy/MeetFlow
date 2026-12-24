@@ -40,6 +40,78 @@ struct PostProcessingTests {
 
     // MARK: - summary
 
+    @Test("MeetFlow keeps closure across parts and separates invitees from attendees", arguments: [false, true])
+    func recapContext(imported: Bool) async throws {
+        let model = FakeModel("codex-cli") { _, system, _ in
+            #expect(system.contains("completed work"))
+            #expect(system.contains("Do not call tools"))
+            #expect(!system.contains("Mark missing evidence as unspecified"))
+            return "Draft approved [00:00:06]"
+        }
+        model.promptLimit = 60
+        let home = Home.consentFixture(model: model)
+        defer { try? FileManager.default.removeItem(at: home.url) }
+        let start = "2026-08-15T23:00:00Z"
+        let dir = try SessionFixture.make(meta: [
+            SessionState.Key.summaryAllowed: true, "trigger": imported ? "import" : "manual",
+            "started": start, "duration_seconds": 47,
+            "calendar": ["title": "Outline review", "attendees": ["Jo"]],
+        ])
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try await Home.$scoped.withValue(home) {
+            try home.writeConfig(["summary": ["enabled": true, "template": "Personal format"]])
+            await PostProcessor.finish(dir)
+            let final = try #require(model.prompts.last)
+            #expect(model.callCount > 1)
+            #expect(model.prompts.dropLast().allSatisfy { $0.contains("edits applied") })
+            #expect(final.contains("Remove completed"))
+            #expect(final.contains("Personal format"))
+            #expect(final.contains("Scheduled invitees: Jo"))
+            #expect(!final.contains("Participants: Jo"))
+            #expect(final.contains("Recording duration: 47 seconds"))
+            #expect(final.contains("Recording start (local)") == !imported)
+            if !imported {
+                let local = ISO8601DateFormatter()
+                local.timeZone = .current
+                let date = try #require(ISO8601DateFormatter().date(from: start))
+                #expect(final.contains(local.string(from: date)))
+            }
+        }
+    }
+
+    @Test("MeetFlow collapses only long repeated Whisper runs without changing the transcript")
+    func whisperLoops() async throws {
+        let model = FakeModel.working("codex-cli")
+        let home = Home.consentFixture(model: model)
+        defer { try? FileManager.default.removeItem(at: home.url) }
+        let phrase = "Read this sentence aloud."
+        var turns = [Transcript.Segment]()
+        for i in 0..<10 {
+            turns.append(.init(speaker: "me", start_ms: i * 1000, end_ms: i * 1000 + 200, text: phrase))
+            turns.append(.init(speaker: "them", start_ms: i * 1000 + 300, end_ms: i * 1000 + 800,
+                               text: i == 5 ? "Approved the outline." : "OK"))
+        }
+        turns.append(.init(speaker: "me", start_ms: 11000, end_ms: 12000, text: "Next section."))
+        for i in 12...13 {
+            turns.append(.init(speaker: "me", start_ms: i * 1000, end_ms: (i + 1) * 1000, text: phrase))
+        }
+        let dir = try SessionFixture.make(meta: [SessionState.Key.summaryAllowed: true])
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try await Home.$scoped.withValue(home) {
+            try home.writeConfig(["summary": ["enabled": true]])
+            try Transcript(engine: "whisper", model: "test", created_at: "", segments: turns).write(to: dir)
+            let json = dir.appendingPathComponent("transcript.json")
+            let original = try Data(contentsOf: json)
+            await PostProcessor.finish(dir)
+            let prompt = try #require(model.prompts.first)
+            #expect(prompt.components(separatedBy: phrase).count - 1 == 3)
+            #expect(prompt.contains("[00:00:00] me: " + phrase))
+            #expect(prompt.contains("[00:00:05] them: Approved the outline."))
+            #expect(prompt.contains("[00:00:13] me: " + phrase))
+            #expect(try Data(contentsOf: json) == original)
+        }
+    }
+
     @Test("The chain is walked in order and the first answer is kept")
     func fallbackOrder() async throws {
         let dir = try SessionFixture.make()

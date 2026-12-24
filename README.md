@@ -34,11 +34,19 @@ During a recording, use **Live transcript** and the **Open** or **Hide** button.
 
 ## Personal recap style
 
-[The detailed minutes brief](Resources/MeetFlowRecap.md) sets the English recap to follow the meeting’s reasoning topic by topic, keep examples and caveats, and close with an item, conclusion and next step table. It contains no source-document text or identities. It lives in the existing `summary.template` preference on this Mac and applies when a summary is requested. A fresh profile elsewhere uses the bundled concise default. To apply this style there, run `python3 scripts/personalize-recap.py` from the repository. The script leaves an existing custom template unchanged.
+[The personal recap brief](Resources/MeetFlowRecap.md) puts verified people, the outcome and distinctive cues for each item first. It preserves supporting detail below and limits follow-up to genuinely outstanding work. A fresh profile uses the concise default. Run `python3 scripts/personalize-recap.py` to apply the full brief to a profile without a custom template.
+
+The in-app Codex request has no calendar or document tools. An optional, separate [local review helper](scripts/recap-review.py) lets a trusted local reviewer reconcile new notes with additional evidence. It has no network code or built-in schedule. Use only with explicit permission to review the selected calls and sources.
+
+1. Run `python3 scripts/recap-review.py init` once. Existing meetings are excluded. Review uses the default local recording directory and stores only a cutoff and opaque folder IDs in the profile.
+2. Use `pending` for the list of new, completed, approved recordings. Use `read ID STAMP` for one recap and its opening and closing lines, or append `--at SECONDS` for an excerpt. Imports and unapproved sessions stay excluded.
+3. Pass a complete Markdown recap on standard input to `apply ID STAMP` or use `done ID STAMP` to leave it unchanged. The helper checks for changed files and consent, saves the prior text under `.meetflow-history/` before replacement and excludes reviewed sessions from future runs. Turning off notes disables review. Private backups remain local until removed.
+
+See [long meetings](WORKFLOW.md#long-meetings) for the storage and thermal limits. The [Chrome background capture design](docs/meet-background-capture.md) describes a proposed extension. The current Mac build still needs Meet to stay visible in its own window.
 
 ## First use
 
-Open **MeetFlow.app** (version 0.1.7) once previous recordings and processing are finished and the older copy has quit. If building from the source here, use the [build instructions](#cli-and-development) to produce **dist/MeetFlow.app**. Choose a permanent location before granting permissions and run one copy at a time.
+Open **MeetFlow.app** (version 0.1.8) once previous recordings and processing are finished and the older copy has quit. If building from the source here, use the [build instructions](#cli-and-development) to produce **dist/MeetFlow.app**. Choose a permanent location before granting permissions and run one copy at a time.
 
 1. Click **Setup** (⌘,) and grant microphone access. **Play test tone** is optional. For Google Meet in Chrome, enable Accessibility and keep the call visible in its own window.
 2. Leave **Ask to record meetings** on. Optionally select **Open at login**. For a manual start, choose a client in Audio source or use Detect call.

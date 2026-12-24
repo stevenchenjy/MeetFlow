@@ -51,7 +51,7 @@ with tempfile.TemporaryDirectory(prefix="meetflow-package-") as build_dir:
     info = {
         "CFBundleIdentifier": "local.meetflow.mac", "CFBundleExecutable": "MeetFlow",
         "CFBundleIconFile": "MeetFlow.icns", "CFBundlePackageType": "APPL",
-        "CFBundleShortVersionString": "0.1.7", "CFBundleVersion": "8",
+        "CFBundleShortVersionString": "0.1.8", "CFBundleVersion": "9",
         "CFBundleName": "MeetFlow", "CFBundleDisplayName": "MeetFlow",
         "LSMinimumSystemVersion": "14.4", "NSHighResolutionCapable": True,
         "NSSupportsAutomaticTermination": False, "NSSupportsSuddenTermination": False,

@@ -1,6 +1,14 @@
-# MeetFlow 0.1.7 verification
+# MeetFlow 0.1.8 verification
 
 Tested on an Apple M2 Mac with 8 GB of memory. The live check used a private Google Meet with a Companion presentation and a prerecorded fictional product review. The independent scene test used an isolated local profile and a fictional slide.
+
+## Recaps and long meetings in 0.1.8
+
+- **Essay recap.** An isolated fictional transcript contained a suggested cut, the completed edit, a repeated transcription error and a booked follow-up. The first brief added unnecessary qualifications. An intermediate version dropped the meeting. With the revised brief, the packaged Codex workflow named the two participants, gave both prompt labels, cues and word counts, marked the drafts ready and retained the weekday without assigning edits. Model output varies.
+- **Optional local review.** Seven Python tests used temporary home directories. They cover the initial exclusion of old recordings, opt-in and revocation, imports, stale work, file changes, symlinks, excerpts, private backups and marking a review complete. They exercise the helper locally. Connector availability depends on the separate review environment.
+- **Screen sampling.** An accelerated two-hour test fed 2,400 synthetic frames to the slide selector. With 120 distinct slides it made 120 calls to the simulated full-slide text reader and kept at most six stills. The test excludes window acquisition, presenter detection, actual OCR, call audio and browser load. It measures selection and storage behavior. A live two-hour CPU and battery benchmark remains open.
+- **Heat and power.** Tests simulate reduced polling under Low Power Mode or serious thermal pressure. Critical thermal pressure skips new automatic captures. Resumption requires fresh, stable frames.
+- **Controlled presentation.** A separate isolated check used a fictional presenter banner, real macOS text recognition, local transcription of prerecorded speech and a Codex request. The recap kept the spoken decision, owner and deadline, cited slide-only facts at the correct offset and cleared the temporary scene file. The test bypassed live window selection.
 
 ## App coverage and tab switching
 
@@ -19,7 +27,7 @@ In the simulated Chrome call, losing the verified page started a countdown. Reac
 | Check | Observed result |
 | --- | --- |
 | Release build | Native arm64 executable on macOS 27.3. The compiled release was repackaged with a SHA-256 verified 574,041,195-byte Whisper model. |
-| Swift test suite | 1006 tests passed in 137 suites in a serial run, including simulated call detection, source loss, manual stop, overlapping applications, app-only capture, configuration and per-session consent. |
+| Swift test suite | 1011 tests passed in 137 suites in a serial run, including simulated call detection, source loss, manual stop, overlapping applications, app-only capture, configuration and per-session consent. |
 | Meeting library | An isolated AppKit test opened the summary, switched to the transcript, changed meetings, pinned a meeting and searched its contents. A separate check reopened the library to verify pins and names persist without changing the transcript or original metadata. |
 | Meeting prompt | The offscreen panel has Record and Skip buttons, no default keyboard acceptance and no key focus. Simulations covered a skipped question, a 60-second timeout, a stale click, simultaneous callers, a failed start and lost permissions. The packaged workflow was checked against fresh, legacy, disabled and malformed settings. |
 | Automatic stop | Simulated calls included manual and approved starts, a reconnect during the countdown, a muted participant with an active output stream, an unavailable device list, a different active app, two Meet rooms and Chrome playback after leaving. The separate Google Meet result is documented above. |
@@ -38,15 +46,16 @@ In the simulated Chrome call, losing the verified page started a countdown. Reac
 | Timing limit | Whisper assigned the brief remote “Thank you” to the start of a segment containing seven seconds of leading silence. Its following sentence was timed correctly. Use timestamps to navigate and check the audio when the exact moment matters. |
 | Packaging | The local ad-hoc signature passed deep verification. The staged app and a fresh extraction of the ZIP also passed strict deep verification. The synced Documents folder adds FinderInfo to the top-level app directory, which prevents strict verification there. The app ran directly in that folder. |
 
-The locally packaged archive is **MeetFlow-mac-arm64.zip**. Its SHA-256 digest is `12242522a670d3c186da0818fe08386a79fc2360ba76ddb5bcda41e841ab425d`. The app has no Apple notarization. Grant access only to the copy you intend to use.
+The locally packaged archive is **MeetFlow-mac-arm64.zip**. Its SHA-256 digest is `625bce955012191a0dca307ce81d963ba4dd32d2e324d46bd5fcc8da8084b6c3`. The app has no Apple notarization. Grant access only to the copy you intend to use.
 
 ## Reproduce the checks
 
-From the repository, set the path to your 0.1.7 bundle and run the following.
+From the repository, set the path to your 0.1.8 bundle and run the following.
 
 ```sh
 swift test --disable-automatic-resolution -j 3 --no-parallel
-app=../MeetFlow-0.1.7/MeetFlow.app
+python3 -B scripts/test_recap_review.py
+app=../MeetFlow-0.1.8/MeetFlow.app
 codesign --verify --deep "$app"
 python3 scripts/check-meetflow.py "$app" --two-tracks
 ```

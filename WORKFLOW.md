@@ -51,9 +51,15 @@ Once a recording starts, leave the meeting visible. For Google Meet, use the ful
 
 The detector uses the recorded app, window and sharing indicators. It can miss unusual window titles, hidden banners, multiple meetings or rapid slide changes. Keep unrelated messages out of view. It samples the meeting window locally even while looking for a presentation. A misleading label can produce a false detection.
 
-MeetFlow checks the selected window about every three seconds. It looks for stable content and prefers distinct slides with text and numbers. It can miss short changes, diagrams with little text and presentations with many faces. The first text recognition pass can take longer while macOS loads its model. No full video is saved. Imported videos still use audio only.
+MeetFlow looks for automatic shares about every six seconds, then checks about every three seconds during a presentation. In Low Power Mode or under serious thermal pressure, those intervals double. **Slides paused while Mac cools** means automatic checks have stopped under critical thermal pressure. They resume after the Mac cools. Audio continues independently. A manually selected window uses its own sampling loop. It looks for stable content and prefers distinct slides with text and numbers. It can miss short changes, diagrams with little text and presentations with many faces. The first text recognition pass can take longer while macOS loads its model. No full video is saved. Imported videos still use audio only.
 
-Up to six still images, the text read on this Mac and timestamps go to OpenAI through Codex with the final recap request. A still can include participant names, faces or anything else shown in that window. Keep private information out of view. The recap uses references like **[Screen 00:12:30]** for useful on-screen details. Check the transcript for decisions. The local images are removed after notes succeed. If processing fails, they remain in the meeting folder in `.meetflow-scenes.json` for retries. Deleting that file prevents future image submissions. It cannot recall a request already sent.
+The temporary screen file is capped at 4 MB per meeting, including the text and encoded images. Up to six still images, the text read on this Mac and timestamps go to OpenAI through Codex with the final recap request. A still can include participant names, faces or anything else shown in that window. Keep private information out of view. The recap uses references like **[Screen 00:12:30]** for useful on-screen details. Check the transcript for decisions. The local images are removed after notes succeed. If processing fails, they remain in the meeting folder in `.meetflow-scenes.json` for retries. Deleting that file prevents future image submissions. It cannot recall a request already sent.
+
+## Long meetings
+
+Audio takes most of the recording space. The two raw tracks grow until local transcription and archiving finish, and the compressed archive can briefly coexist with them. Allow extra disk space for processing. File size varies with the devices and duration. A failed archive can leave the raw tracks in the meeting folder. The six-image limit stays the same regardless of meeting length.
+
+To reduce work during a call, leave **Live transcript** off when you only need the final transcript. If needed, select **Finish** under screen context to keep existing stills and end visual checks early.
 
 ## Read live captions
 
@@ -88,7 +94,7 @@ Even short approved recordings are kept. The duration limit, sleep or a lost aud
 
 Each meeting has its own folder under `~/Recordings/MeetFlow/`. Open **Meeting library** to review, export or retry. A recorded meeting produces stereo `audio.m4a` (mic left, call right), `transcript.json`, `transcript.md`, `meta.json` and, if enabled and successful, `summary.md`. Imported files use `source.m4a`. Retain only the files you need.
 
-Local Whisper handles speech recognition. Optional remote speaker separation uses another local model. Verify proper names, figures, assignments and timecodes against the transcript and audio. English notes contain an overview, decisions, action items with owners and deadlines, and open questions.
+Local Whisper handles speech recognition. Optional remote speaker separation uses another local model. Verify proper names, figures, assignments and timecodes against the transcript and audio. English notes lead with the meeting subject and outcome. The personal recap format pairs each item with a few memory cues. Changes made during the call count as completed work. Only agreed actions still open at the end belong in follow-up. The in-app recap uses supplied meeting evidence. It does not search calendars or cloud documents.
 
 The app persists session state and recovers interrupted work. An offline-only session is excluded from automatic summarization even after you turn on Codex later. For authorized sessions, a network outage or a missing login leaves local artifacts available for retry. A retry can consume additional quota. Stop future sends by switching notes off. Requests already sent cannot be recalled.
 

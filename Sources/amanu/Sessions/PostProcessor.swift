@@ -198,9 +198,27 @@ enum PostProcessor {
         }
 
         if work.summary {
-            var context = ["Meeting: \(title ?? dir.lastPathComponent)"]
+            var context = [String]()
+            if Home.current.usesMeetFlow {
+                if let title { context.append("Meeting: \(title)") }
+                // Import dates and folder names describe the import, not the call.
+                let imported = meta["import"] != nil || meta["trigger"] as? String == "import"
+                    || meta["stop_reason"] as? String == "import"
+                if !imported, let start = meta["started"] as? String,
+                   let date = ISO8601DateFormatter().date(from: start) {
+                    let local = ISO8601DateFormatter()
+                    local.timeZone = .current
+                    context.append("Recording start (local): \(local.string(from: date))")
+                }
+                if let seconds = meta["duration_seconds"] as? Int, seconds > 0 {
+                    context.append("Recording duration: \(seconds) seconds")
+                }
+            } else {
+                context.append("Meeting: \(title ?? dir.lastPathComponent)")
+            }
             if !attendees.isEmpty {
-                context.append("Participants: " + attendees.joined(separator: ", "))
+                let label = Home.current.usesMeetFlow ? "Scheduled invitees: " : "Participants: "
+                context.append(label + attendees.joined(separator: ", "))
             }
             if let app { context.append("Recorded from: \(app)") }
             // The summarizer reads speaker labels straight off the segments,
