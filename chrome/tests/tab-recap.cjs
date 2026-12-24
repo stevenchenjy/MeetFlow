@@ -5,7 +5,7 @@
 // The optional mode sends only the fictional meeting to the app's Codex CLI.
 // With a bundled VAD model, the audio case also tests long quiet sections.
 // Requires the same Playwright and Chrome for Testing setup as chromium.cjs.
-const { chromium } = require('playwright')
+const { launchFixture, switchAway } = require('./automatic-fixture.cjs')
 const fs = require('node:fs')
 const { join, resolve } = require('node:path')
 const { tmpdir, homedir } = require('node:os')
@@ -16,16 +16,9 @@ const assert = require('node:assert/strict')
 const pause = ms => new Promise(resolve => setTimeout(resolve,ms))
 const sha = data => createHash('sha256').update(data).digest('hex')
 const root = resolve(__dirname, '../..')
-const extension = join(root, 'chrome/extension')
-const room = 'abc-defg-hij'
 const home = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), 'meetflow-tabcheck-')))
-const profile = join(home, 'Chrome')
 const env = { ...process.env, HOME:home, CFFIXED_USER_HOME:home, MEETFLOW_DATA_HOME:home }
 const latest = join(home,'.config/meetflow/chrome-bridge/latest.json')
-const slide = `<!doctype html><body style="background:#074699;color:white;font:40px system-ui;padding:40px">
-  <button aria-label="Leave call">Leave</button><div role="status">Robin is presenting</div>
-  <h1>Pilot region</h1><p>Osaka warehouse</p><p>Capacity limit 420 accounts</p></body>`
-const decoyBody = '<body style="background:red">RED DECOY IGNORE THIS PAGE</body>'
 const [mode,app,source] = process.argv.slice(2)
 const leading = source && app && fs.existsSync(resolve(app,
   'Contents/Resources/Models/ggml-silero-v6.2.0.bin')) ? 46 : 0
@@ -37,14 +30,6 @@ function build() {
   execFileSync('swiftc',['-parse-as-library','-o',binary,join(__dirname,'TabRecapProbe.swift'),
     ...['MeetTabBridge','AutomaticScenes','SceneSampler'].map(name=>join(dir,name+'.swift'))],
     {timeout:90000,stdio:'inherit'})
-  execFileSync('python3',['-I',resolve(__dirname,'../native/install.py')],{env})
-  const name='local.meetflow.slides.json'
-  const support=join(home,'Library/Application Support')
-  const host=join(support,'Google/Chrome/NativeMessagingHosts',name)
-  for (const path of [profile,join(support,'Google/Chrome for Testing'),join(support,'Chromium')]) {
-    fs.mkdirSync(join(path,'NativeMessagingHosts'),{recursive:true})
-    fs.copyFileSync(host,join(path,'NativeMessagingHosts',name))
-  }
   return binary
 }
 
@@ -52,27 +37,7 @@ async function capture() {
   const binary = build()
   let browser,probe
   try {
-    browser = await chromium.launchPersistentContext(profile,{
-      env,executablePath:process.env.MEETFLOW_TEST_CHROME || chromium.executablePath(),
-      headless:true,channel:'chromium',viewport:{width:1100,height:700},
-      args:['--enable-unsafe-extension-debugging','--disable-background-networking',
-        '--disable-extensions-except='+extension,'--load-extension='+extension]
-    })
-    const fakeURL='https://meet.google.com/'+room
-    await browser.route('**/*',route=>route.fulfill({contentType:'text/html',
-      body:route.request().url()===fakeURL ? slide : decoyBody}))
-    const page=browser.pages()[0]
-    const worker=browser.serviceWorkers()[0] || await browser.waitForEvent('serviceworker',{timeout:10000})
-    const key = require(join(extension,'manifest.json')).key
-    const id = [...sha(Buffer.from(key,'base64')).slice(0,32)]
-      .map(n=>String.fromCharCode(97+parseInt(n,16))).join('')
-    assert(worker.url().startsWith('chrome-extension://'+id+'/'))
-    const session=await browser.browser().newBrowserCDPSession()
-    await page.goto(fakeURL)
-    await page.bringToFront()
-    const {targetInfos}=await session.send('Target.getTargets',{filter:[{type:'tab'}]})
-    const target=targetInfos.find(tab=>tab.url===fakeURL)
-    assert(target,'Fictional meeting unavailable')
+    browser = await launchFixture(home, env)
     probe=spawn(binary,[],{cwd:home,env,stdio:['pipe','pipe','inherit'],timeout:160000})
     const input=createInterface({input:probe.stdout})[Symbol.asyncIterator]()
     const read=async()=> {
@@ -81,19 +46,9 @@ async function capture() {
       return item.value
     }
     assert.equal(await read(),'ready')
-    await session.send('Extensions.triggerAction',{id:new URL(worker.url()).host,targetId:target.targetId})
     for(let i=0;i<50 && !fs.existsSync(latest);i++) await pause(250)
     assert(fs.existsSync(latest),'Missing native heartbeat')
-    const sourceId=await worker.evaluate(async()=>(await chrome.tabs.query({active:true})).find(t=>t.url?.includes('meet.google.com')).id)
-    const decoy=await browser.newPage()
-    await decoy.goto('https://example.test/')
-    await decoy.bringToFront()
-    await worker.evaluate(async id=>{
-      const source=await chrome.tabs.get(id)
-      const other=(await chrome.tabs.query({})).find(t=>t.id!==id)
-      if(other.windowId!==source.windowId) await chrome.tabs.move(other.id,{windowId:source.windowId,index:-1})
-      await chrome.tabs.update(other.id,{active:true})
-    },sourceId)
+    const { verifySelection } = await switchAway(browser)
     let previous
     async function takePair() {
       const deadline=Date.now()+26000
@@ -103,8 +58,7 @@ async function capture() {
         if (!fs.existsSync(latest)) continue
         const packet=JSON.parse(fs.readFileSync(latest))
         if (!packet.jpeg || packet.jpeg===previous) continue
-        const hidden=await worker.evaluate(async id=>!(await chrome.tabs.get(id)).active,sourceId)
-        assert(hidden,'Meeting tab must remain in the background')
+        await verifySelection()
         probe.stdin.write('sample\n')
         if (await read()==='accepted') {
           accepted++
@@ -115,12 +69,7 @@ async function capture() {
       console.log('Swift accepted a stable pair from the background tab.')
     }
     await takePair()
-    await page.evaluate(()=>{
-      document.body.style.background='#065938'
-      document.querySelector('h1').textContent='Pilot rollout'
-      document.querySelector('p').textContent='Project code CEDAR-81'
-      document.querySelector('p:last-of-type').textContent='Stage two deployment'
-    })
+    await browser.page.evaluate(() => window.changeSlide())
     await takePair()
     await browser.close()
     browser=null
@@ -149,7 +98,7 @@ async function main() {
   assert(!mode || (mode==='--with-codex' && app),'Expected --with-codex and a path to MeetFlow.app')
   const data=await capture()
   if (mode) recap(data)
-  console.log('PASS: isolated tab capture through Swift selection'+(mode?' and Codex recap':''))
+  console.log('PASS: automatic presenter capture through Swift selection'+(mode?' and Codex recap':''))
 }
 main().catch(error=>{console.error(error);process.exitCode=1}).finally(()=>{
   fs.rmSync(home,{recursive:true,force:true})

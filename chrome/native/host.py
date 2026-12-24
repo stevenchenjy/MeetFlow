@@ -63,7 +63,7 @@ def private_file(info):
             and info.st_nlink == 1 and stat.S_IMODE(info.st_mode) == 0o600)
 
 
-def open_directory():
+def open_directory(*, exclusive=True):
     home = Path.home()
     fd = os.open(home, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
@@ -77,14 +77,24 @@ def open_directory():
                 raise Rejected("inactive")
         if stat.S_IMODE(info.st_mode) != 0o700:
             raise Rejected("inactive")
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            raise Rejected("busy")
+        if exclusive:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise Rejected("busy")
         return fd
     except BaseException:
         os.close(fd)
         raise
+
+
+def valid_session(value):
+    if type(value) is not str or len(value) != 36:
+        return False
+    try:
+        return str(uuid.UUID(value)) == value.lower()
+    except ValueError:
+        return False
 
 
 def lease(directory, room, session=None):
@@ -101,13 +111,41 @@ def lease(directory, room, session=None):
     pace = data.get("pace")
     if (type(data.get("version")) is not int or data["version"] != 1
             or data.get("room") != room
-            or type(key) is not str or str(uuid.UUID(key)) != key.lower()
+            or not valid_session(key)
             or (session is not None and key != session)
             or type(expiry) not in (float, int) or not math.isfinite(expiry)
             or not 0 < expiry - time.time() <= 12
             or pace not in ("regular", "reduced", "paused")):
         raise Rejected("inactive")
     return key, pace
+
+
+def wait_for_lease(room, ignore):
+    # Only the Mac can create a grant. An idle Meet tab never holds the
+    # relay lock, creates a directory or clears another tab's packet.
+    deadline = time.monotonic() + 20
+    delay = 0
+    while True:
+        if select.select([0], [], [], delay)[0]:
+            # No second message is legal until we acknowledge the grant.
+            if not os.read(0, 1):
+                raise EOFError
+            raise Rejected("invalid")
+        if time.monotonic() >= deadline:
+            raise Rejected("inactive")
+        try:
+            directory = open_directory(exclusive=False)
+            try:
+                session, _ = lease(directory, room)
+                if not ignore or session.lower() != ignore.lower():
+                    return session
+            finally:
+                os.close(directory)
+        except (FileNotFoundError, Rejected):
+            # The directory appears on first use. A grant for another
+            # room, or an expired one, does not authorize this tab.
+            pass
+        delay = 0.5
 
 
 def check_latest(directory):
@@ -155,16 +193,33 @@ def relay():
         raise Rejected("origin")
     start = receive()
     room = start.get("room")
-    if (start != {"op": "start", "room": room} or type(room) is not str
+    watching = start.get("op") == "watch"
+    allowed = {"op", "room", "ignore"} if watching else {"op", "room"}
+    if (start.keys() - allowed or start.get("op") not in ("start", "watch")
+            or ("ignore" in start and not valid_session(start["ignore"]))
+            or type(room) is not str
             or not re.fullmatch(r"[a-z]{3}-[a-z]{4}-[a-z]{3}", room)):
         raise Rejected("invalid")
+    candidate = wait_for_lease(room, start.get("ignore")) if watching else None
+    # Reopen and revalidate under the lock, including the session identity.
+    # A rejected or stale request never owns the previous packet.
     directory = open_directory()
+    authorized = False
     try:
-        session, pace = lease(directory, room)
+        session, pace = lease(directory, room, candidate)
+        authorized = True
         clear(directory)
-        reply(ok=True, pace=pace)
+        reply(ok=True, pace=pace, session=session)
         while True:
             message = receive()
+            if message == {"op": "check", "room": room}:
+                # Revalidate before sampling, without replacing the current
+                # slide or extending the Mac's last known good heartbeat.
+                _, pace = lease(directory, room, session)
+                if pace == "paused":
+                    clear(directory)
+                reply(ok=True, pace=pace)
+                continue
             if message == {"op": "stop"}:
                 clear(directory)
                 reply(ok=True, pace=pace)
@@ -191,7 +246,8 @@ def relay():
             reply(ok=True, pace=pace)
     finally:
         try:
-            clear(directory)
+            if authorized:
+                clear(directory)
         finally:
             os.close(directory)
 

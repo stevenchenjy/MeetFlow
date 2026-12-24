@@ -1,23 +1,24 @@
 {
   "manifest_version": 3,
   "name": "MeetFlow Slides",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "minimum_chrome_version": "116",
-  "description": "Keep an approved Google Meet tab connected to MeetFlow on your Mac while you browse elsewhere.",
+  "description": "Link a joined Google Meet tab when you press Record in MeetFlow. Save selected presenter stills while you browse.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAmpEa5sS7w2qA6Bidj7JIDLfPeNoeMYBKMrMtvveVFqUXCOi4ilIyWYmr94X8oEC+GZF22lhbxHTZkonzUiCAg2kNwMw2q5pN9tL367MHMmyqvej6ZibIy94PEcye0LdOXsO63xTmhG9v5rmPBC7/R14cw011d99R+65CaZzAhynBBPk3A2bzTvEO1g14Dqq1Vrk+uVWHq57EYLRDYxuVHAkouliDWL0/b5Z2zS5mkeB6hp9SGvt+7wNCkB415lhy8k/Sh2w02cUK9X4eTvEKKeVfdKj2xXAz/M+W9jJrlgjiRcJel4ZIGugbPmz73U/nQXErOP30a35irOg8uKXU9wIDAQAB",
   "permissions": [
     "activeTab",
     "scripting",
     "tabCapture",
     "offscreen",
-    "nativeMessaging"
+    "nativeMessaging",
+    "storage"
   ],
   "background": {
     "service_worker": "worker.js",
     "type": "module"
   },
   "action": {
-    "default_title": "Connect this Meet tab to MeetFlow",
+    "default_title": "MeetFlow links after Record. Click to link this Meet tab manually.",
     "default_icon": {
       "16": "icon16.png",
       "32": "icon32.png",
@@ -36,5 +37,22 @@
     "16": "icon16.png",
     "32": "icon32.png",
     "128": "icon128.png"
-  }
+  },
+  "incognito": "not_allowed",
+  "host_permissions": [
+    "https://meet.google.com/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://meet.google.com/*"
+      ],
+      "js": [
+        "watch.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": false,
+      "world": "ISOLATED"
+    }
+  ]
 }

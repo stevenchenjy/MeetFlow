@@ -7,6 +7,7 @@ echo "It does not start a call, enable Developer mode or grant recording permiss
 python3 -I native/install.py
 echo
 echo "In Chrome, enable Developer mode, click Load unpacked and choose the extension folder shown in Finder."
-echo "Keep this folder in place. Pin MeetFlow Slides and use it on a joined Meet tab after approving recording."
+echo "For an existing install, reload MeetFlow Slides. Allow access on meet.google.com and keep this folder in place."
+echo "Join Meet, press Record in MeetFlow, and wait for Meet tab linked before switching tabs."
 open -R "$PWD/extension"
 open -a "Google Chrome" "chrome://extensions/"

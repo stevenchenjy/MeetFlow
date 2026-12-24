@@ -2,7 +2,17 @@
 
 Tested on an Apple M2 Mac with 8 GB of memory. The live check used a private Google Meet with a Companion presentation and a prerecorded fictional product review. The independent scene test used an isolated local profile and a fictional slide.
 
-## Google Meet tab companion in 0.1.9
+## One-click linking in MeetFlow Slides 0.2.0
+
+These tests used a temporary Chrome for Testing profile, a simulated Meet page and fictional content. A live Google Meet trial of the new automatic path is pending. The private call below used the earlier manual extension.
+
+- The browser received no toolbar action. A missing recording grant and a grant for another room produced no heartbeat. The correct grant linked the existing call. With the meeting page reporting `document.visibilityState === "hidden"` and a red page selected in the same window, the presenter began sharing and changed slides. The helper received both 800 × 450 video images and no red page or surrounding controls. The full-tab capture document stayed closed.
+- A local share suppressed images. Reloading disconnected the tab and did not reuse the old approval. A new recording could link again. Navigating away cleared the packet.
+- In a separate test with a presentation banner and no readable video, **TAB** appeared. Full-tab capture began after a toolbar action and delivered two different slides from the background tab.
+- The production Swift bridge accepted two pairs from the hidden presenter video. Vision read both slides. The installed 0.1.9 app transcribed a fictional clip and Codex cited the Osaka warehouse, 420 accounts and CEDAR-81 from the slides alongside the spoken release decision and Thursday deadline. The temporary images and their metadata were removed.
+- Eighteen Node tests, fifteen Python host tests and twenty-two targeted Swift tests passed. Meet layouts and video behavior in a real background call can differ from the fixture.
+
+## Manual Google Meet tab companion in 0.1.9
 
 The [optional extension](chrome/README.md) was exercised in a temporary Chrome for Testing profile with two simulated pages served by the test harness. The browser invoked the toolbar action and used actual tab capture, an offscreen video document and the installed test copy of the native messaging host. A simulated recording grant replaced the running Mac app for this test.
 

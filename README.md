@@ -12,7 +12,7 @@ Open [**Meeting library**](WORKFLOW.md#read-and-organize-your-meetings) from the
 
 **Meeting apps** lists the configured clients. One prompt setting covers Lark, Zoom, Tencent Meeting, VooV and Google Meet in Chrome. Record one call at a time. **Chrome Accessibility** is the additional permission for detecting Meet.
 
-To switch tabs during a Google Meet call, start recording and click [**MeetFlow Slides**](WORKFLOW.md#keep-a-google-meet-tab-connected-in-the-background) on the meeting tab. Wait for **Meet tab linked**. Leave automatic picture-in-picture off so the presentation stays in that tab. Other audible Chrome tabs can still enter the recording.
+With [**MeetFlow Slides 0.2.0**](WORKFLOW.md#keep-a-google-meet-tab-connected-in-the-background) installed, join Google Meet in Chrome and click **Record** in the Mac prompt. Wait for **Meet tab linked** before switching tabs. The extension can then follow the presenter’s video in the background. Leave automatic picture-in-picture off so the presentation stays in that tab. Other audible Chrome tabs can still enter the recording.
 
 Without a link, [keep Meet visible in its own window](WORKFLOW.md#browse-during-a-google-meet-call). Switching tabs can pause snapshots and stop recording after 15 seconds.
 
@@ -44,7 +44,7 @@ The in-app Codex request has no calendar or document tools. An optional, separat
 2. Use `pending` for the list of new, completed, approved recordings. Use `read ID STAMP` for one recap and its opening and closing lines, or append `--at SECONDS` for an excerpt. Imports and unapproved sessions stay excluded.
 3. Pass a complete Markdown recap on standard input to `apply ID STAMP` or use `done ID STAMP` to leave it unchanged. The helper checks for changed files and consent, saves the prior text under `.meetflow-history/` before replacement and excludes reviewed sessions from future runs. Turning off notes disables review. Private backups remain local until removed.
 
-See [long meetings](WORKFLOW.md#long-meetings) for the storage and thermal limits. The experimental [MeetFlow Slides extension](chrome/README.md) captured background slides in a private Meet with a second window in Companion mode. [See the test results](VALIDATION.md#live-background-tab-check) for speech limitations and what remains to verify with an independent participant.
+See [long meetings](WORKFLOW.md#long-meetings) for the storage and thermal limits. The experimental [MeetFlow Slides extension](chrome/README.md) supports automatic presenter capture and a manual full-tab fallback. [Test results](VALIDATION.md#one-click-linking-in-meetflow-slides-020) distinguish the hidden-tab simulation from the earlier full-tab trial in a private Google Meet.
 
 ## First use
 

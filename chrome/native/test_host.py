@@ -15,6 +15,7 @@ import uuid
 HERE = Path(__file__).resolve().parent
 ROOM = "abc-defg-hij"
 START = dict(op="start", room=ROOM)
+WATCH = dict(op="watch", room=ROOM)
 PULSE = dict(op="pulse", room=ROOM, presenting=False)
 # Only the JPEG envelope is checked here. Decoding belongs to the Mac app.
 JPEG = base64.b64encode(b"\xff\xd8sample\xff\xd9").decode()
@@ -94,8 +95,67 @@ class RelayTest(unittest.TestCase):
 
     def connected(self):
         proc = self.spawn()
-        self.assertEqual(request(proc, START), OK)
+        self.assertEqual(request(proc, START), dict(OK, session=self.session))
         return proc
+
+    def watching(self, **values):
+        proc = self.spawn()
+        proc.stdin.write(pack(dict(WATCH, **values)))
+        proc.stdin.flush()
+        self.assertFalse(select.select([proc.stdout], [], [], 0.65)[0])
+        return proc
+
+    def test_watch_waits_for_first_approved_recording_and_binds_to_it(self):
+        self.active.unlink()
+        self.root.rmdir()
+        proc = self.watching()
+        self.assertFalse(self.root.exists())
+        self.root.mkdir(mode=0o700)
+        self.authorize(pace="reduced")
+        self.assertEqual(read(proc), dict(ok=True, session=self.session, pace="reduced"))
+        self.assertFalse(self.latest.exists())
+        self.assertEqual(request(proc, SLIDE), dict(ok=True, pace="reduced"))
+        self.assertEqual(json.loads(self.latest.read_text())["session"], self.session)
+        self.authorize(session=str(uuid.uuid4()))
+        self.assertEqual(request(proc, PULSE), dict(ok=False, error="inactive"))
+        proc.wait(timeout=5)
+        self.assertFalse(self.latest.exists())
+
+    def test_foreign_watch_never_blocks_manual_connection_or_removes_its_frame(self):
+        self.latest.write_bytes(b"previous packet")
+        self.latest.chmod(0o600)
+        watcher = self.watching(room="def-ghij-klm")
+        self.assertEqual(self.latest.read_bytes(), b"previous packet")
+        owner = self.connected()
+        self.assertEqual(request(owner, SLIDE), OK)
+        packet = self.latest.read_bytes()
+        self.assertEqual(request(self.spawn(), WATCH), dict(ok=False, error="busy"))
+        watcher.stdin.close()
+        self.assertEqual(watcher.wait(timeout=2), 0)
+        self.assertEqual(watcher.stdout.read(), b"")
+        self.assertEqual(packet, self.latest.read_bytes())
+
+    def test_watch_skips_ignored_session_until_next_grant(self):
+        proc = self.watching(ignore=self.session.lower())
+        self.assertFalse(self.latest.exists())
+        self.session = str(uuid.uuid4())
+        self.authorize()
+        self.assertEqual(read(proc), dict(OK, session=self.session))
+        self.assertEqual(request(proc, PULSE), OK)
+        self.assertEqual(request(proc, {"op": "stop"}), OK)
+        proc.wait(timeout=5)
+        self.assertFalse(self.latest.exists())
+
+    def test_watch_rejects_invalid_envelopes_and_premature_pulses(self):
+        for message in (dict(WATCH, ignore=None), dict(WATCH, ignore="bad-id"),
+                        dict(WATCH, room="bad"), dict(WATCH, session=self.session),
+                        dict(WATCH, presenting=True), dict(START, ignore=self.session)):
+            self.assertEqual(request(self.spawn(), message), dict(ok=False, error="invalid"))
+        self.active.unlink()
+        proc = self.watching()
+        self.assertEqual(request(proc, SLIDE), dict(ok=False, error="invalid"))
+        proc.wait(timeout=2)
+        self.assertFalse(self.latest.exists())
 
     def test_installer_and_origin(self):
         self.assertEqual(self.host.stat().st_mode & 0o777, 0o700)
@@ -107,6 +167,22 @@ class RelayTest(unittest.TestCase):
         self.assertFalse(self.host.exists())
         self.assertFalse(self.manifest.exists())
         self.assertTrue(self.active.exists())
+
+    def test_check_validates_without_publishing_or_refreshing(self):
+        proc = self.connected()
+        check = {"op": "check", "room": ROOM}
+        self.assertEqual(request(proc, check), OK)
+        self.assertFalse(self.latest.exists())
+        self.assertEqual(request(proc, SLIDE), OK)
+        previous = self.latest.read_bytes()
+        self.authorize(pace="reduced")
+        self.assertEqual(request(proc, check), dict(ok=True, pace="reduced"))
+        self.assertEqual(previous, self.latest.read_bytes())
+        self.authorize(pace="paused")
+        self.assertEqual(request(proc, check), dict(ok=True, pace="paused"))
+        self.assertFalse(self.latest.exists())
+        self.authorize(session=str(uuid.uuid4()))
+        self.assertFalse(request(proc, check)["ok"])
 
     def test_start_pulse_stop(self):
         proc = self.connected()

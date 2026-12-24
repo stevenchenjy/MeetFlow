@@ -69,11 +69,13 @@ test('Malformed frames and oversized payloads stay out of native messaging',()=>
   assert.equal(validFrame({ok:false}),false)
 })
 
-test('Manifest uses an explicit gesture and no permanent site permissions',()=>{
+test('Automatic checks run only in the main Google Meet document, never in incognito',()=>{
   const manifest=JSON.parse(readFileSync(new URL('../extension/manifest.json',import.meta.url)))
   assert.equal(manifest.manifest_version,3)
-  assert.deepEqual(manifest.permissions.sort(),['activeTab','nativeMessaging','offscreen','scripting','tabCapture'])
-  assert.equal(manifest.host_permissions,undefined)
-  assert.equal(manifest.content_scripts,undefined)
+  assert.deepEqual(manifest.permissions.sort(),['activeTab','nativeMessaging','offscreen','scripting','storage','tabCapture'])
+  assert.deepEqual(manifest.host_permissions,['https://meet.google.com/*'])
+  assert.equal(manifest.incognito,'not_allowed')
+  assert.deepEqual(manifest.content_scripts,[{matches:manifest.host_permissions,js:['watch.js'],
+    run_at:'document_idle',all_frames:false,world:'ISOLATED'}])
   assert.equal(manifest.externally_connectable,undefined)
 })

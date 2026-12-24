@@ -488,7 +488,7 @@ final class StatusWindow {
 
     private func updateSourceHelp() {
         if manualSource == GoogleMeetMonitor.bundleID {
-            sourceHelp.stringValue = "All audible Chrome tabs are included. Keep the Meet tab visible for auto-stop and snapshots. Browse in a different window."
+            sourceHelp.stringValue = "All audible Chrome tabs are included. Keep the Meet tab visible for auto-stop and snapshots until “Meet tab linked” appears."
         } else if manualSource != nil {
             sourceHelp.stringValue = "Records your mic and this app. Auto-stop starts when call audio connects."
         } else if sourcePicker.itemArray.contains(where: {

@@ -23,16 +23,13 @@ Click **Meeting library** in the main panel or press **⌘L** while the panel is
 
 ## Keep a Google Meet tab connected in the background
 
-The optional MeetFlow Slides extension is experimental and needs MeetFlow 0.1.9 or newer. For one-time setup, run `python3 chrome/native/install.py` in the MeetFlow source folder. Open `chrome://extensions` in Google Chrome, turn on Developer mode, choose **Load unpacked** and select `chrome/extension`. Pin MeetFlow Slides. Keep the extension folder in place. Remove the extension and run `python3 chrome/native/install.py --uninstall` to uninstall the connection.
+[MeetFlow Slides 0.2.0](chrome/README.md) needs MeetFlow 0.1.9 or newer. Follow the [one-time setup](chrome/README.md#one-time-setup) to allow access to `meet.google.com`. If upgrading an existing unpacked install, update the helper and reload the extension once. In Meet, set **More options → Settings → General → Automatic picture-in-picture** to **Never automatically show**. A floating window can take the slides out of the tab.
 
-In Meet, open **More options → Settings → General → Automatic picture-in-picture** and select **Never automatically show**. Moving the presentation to a floating window can leave the linked tab without slides.
+1. Join the call and keep the full Meet tab selected. With everyone’s consent, click **Record** in MeetFlow. The Mac grants access to the approved room while automatic screen capture is enabled.
+2. Wait for **Meet tab linked** or a Meet tab slide count in the Mac panel. Now you can switch tabs. **ON** waits for a presenter, **SCAN** checks for a stable slide and **LIVE** sends a candidate to the Mac. Check the Mac’s count to see how many it kept.
+3. If the badge says **TAB**, return to the meeting. Click **MeetFlow Slides** once to use full-tab capture, or keep Meet visible in a separate window. Full-tab capture may include names, faces and chat. While linked normally, clicking the extension disconnects slides. After a reload or disconnection, click the extension on the original meeting to reconnect manually.
 
-1. Start an approved recording with automatic slides enabled. Keep the full Meet tab selected until MeetFlow recognizes the room.
-2. Click **MeetFlow Slides** in Chrome or press **Option + Shift + M** on the call tab. Wait for the Mac panel to show **Meet tab linked** or a Meet tab slide count. If it fails, stay in the dedicated window described below.
-3. Switch to another tab. **ON** watches for a presentation, **SCAN** checks for a stable image and **LIVE** forwards a candidate to the local app. Check the app for the number retained. A browser badge alone cannot confirm the saved slides.
-4. Clicking again disconnects the extension. The Mac app manages audio and still hears other audible Chrome tabs. Keep Meet visible when disconnected. A pause, reload, room change, capture loss or critical heat may require reconnecting from the Meet tab. Stopping recording revokes access.
-
-The extension checks the tab for recognizable call controls and presenter labels. Changes to Meet, picture-in-picture, hidden controls or an inactive video surface can cause missed slides. It captures the rendered tab, which may contain participant names, faces and messages. Keep unrelated information out of view. The local bridge holds a short-lived recording grant, room code and at most one current candidate image under `~/.config/meetflow/chrome-bridge/`. The app keeps its normal six-image limit for the recap.
+Automatic linking checks the room, call controls and remote presenter labels. It samples the identified presentation video. Hidden controls, a frozen video or changes to Meet can cause missed slides. The helper holds a short-lived grant, room code and at most one current image under `~/.config/meetflow/chrome-bridge/`. The recap keeps its usual six-image limit. Stopping the recording revokes the grant. The Mac still controls audio and can hear other audible Chrome tabs.
 
 ## Browse during a Google Meet call
 

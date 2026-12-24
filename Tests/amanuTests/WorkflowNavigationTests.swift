@@ -17,6 +17,8 @@ struct WorkflowNavigationTests {
             #expect(all.meetSelected)
             #expect(all.meetGuidance.contains("15s"))
             #expect(all.meetGuidance.contains("MeetFlow Slides"))
+            #expect(all.meetGuidance.contains("click Record"))
+            #expect(!all.meetGuidance.contains("click MeetFlow Slides"))
             #expect(all.meetGuidance.contains("Meet tab linked"))
             try home.writeConfig(["auto_record": ["apps": ["us.zoom.", "com.tencent.meeting"]]])
             let desktopOnly = form()

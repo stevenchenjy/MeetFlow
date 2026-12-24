@@ -71,9 +71,16 @@ async function run() {
   assert.equal(await worker.evaluate(()=>chrome.offscreen.hasDocument()),false)
   grant()
   renew=setInterval(grant,1800)
+  // The banner identifies a remote share but this fixture has no video.
+  // Automatic linking must offer full-tab capture only on a fresh click.
+  for(let i=0;i<60 && (await badge())[0]!=='TAB';i++) await pause(250)
+  assert.equal((await badge())[0],'TAB')
+  assert.equal(await worker.evaluate(()=>chrome.offscreen.hasDocument()),false)
+  assert.equal(JSON.parse(fs.readFileSync(latest)).jpeg, undefined)
   await trigger()
-  for(let i=0;i<42 && !fs.existsSync(latest);i++) await pause(250)
-  console.log('Linked',await badge())
+  for(let i=0;i<42 && !['SCAN','LIVE'].includes((await badge())[0]);i++) await pause(250)
+  console.log('Linked through manual fallback',await badge())
+  assert.equal(await worker.evaluate(()=>chrome.offscreen.hasDocument()),true)
   assert(fs.existsSync(latest),'No native pulse')
   const sourceId=await worker.evaluate(async()=>(await chrome.tabs.query({active:true})).find(t=>t.url?.includes('meet.google.com')).id)
   const decoy=await context.newPage()
