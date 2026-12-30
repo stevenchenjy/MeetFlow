@@ -1,4 +1,16 @@
-# MeetFlow 0.1.9 verification
+# MeetFlow 0.1.10 verification
+
+## Google Meet repeat prompts
+
+The Mac test suite passed 1,027 tests in 139 suites. These checks simulated call signals and used the actual meeting watcher and recording controller. They did not require joining a live call or playing audio.
+
+- Two joins to the same room, separated by a real audio disconnect, produced two prompts and two recording starts. Briefly missing controls around each click and repeatedly hiding the linked tab did not add prompts.
+- After **Skip**, a manual stop or a lost link, hiding and showing a room while Chrome audio stayed active did not repeat the question. Another verified room still required its own approval.
+- A brief delay between clicking **Record** and seeing the room again started recording only after the same room returned. A stale approval did not start recording.
+- Without a live link, the same continuous Chrome microphone allowed up to a minute to recover. Playback alone, a changed input, a lost permission or an interrupted input did not extend the normal countdown. A different verified room stopped the previous recording immediately.
+- The notification test selected a single completion title for each finished job and suppressed a success banner after an unverified-room warning.
+
+## Earlier 0.1.9 checks
 
 Tested on an Apple M2 Mac with 8 GB of memory. The live check used a private Google Meet with a Companion presentation and a prerecorded fictional product review. The independent scene test used an isolated local profile and a fictional slide.
 

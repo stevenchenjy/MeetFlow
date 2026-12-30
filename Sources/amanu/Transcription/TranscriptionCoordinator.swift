@@ -345,11 +345,21 @@ actor TranscriptionCoordinator {
             .fallbackUsed: .flag(fallbackUsed),
         ])
         await PostProcessor.finish(dir)
-        notifyUser(
-            title: localised("amanu — transcript ready", "amanu — расшифровка готова"),
-            body: dir.lastPathComponent,
-            opening: dir)
+        if let title = Self.completionTitle(for: dir) {
+            notifyUser(title: title, body: dir.lastPathComponent, opening: dir)
+        }
         StopHook.fireIfOwed(dir, command: onStop())
+    }
+
+    static func completionTitle(for dir: URL) -> String? {
+        guard Home.current.usesMeetFlow else {
+            return localised("amanu — transcript ready", "amanu — расшифровка готова")
+        }
+        // A partial recording already prompted the user to return to Meet.
+        let meta = SessionState.read(dir)
+        guard meta?["stop_reason"] as? String != "meet-unverified" else { return nil }
+        return PostProcessor.hasCurrentSummary(dir, meta: meta)
+            ? "MeetFlow · Recap ready" : "MeetFlow · Transcript ready"
     }
 
     func releaseEngine() async {

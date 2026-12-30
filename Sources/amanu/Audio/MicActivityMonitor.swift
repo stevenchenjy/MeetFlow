@@ -72,6 +72,13 @@ enum MicActivityMonitor {
         return apps.isEmpty || AudioProcesses.belongs(process, to: apps)
     }
 
+    /// Ephemeral identifiers only. A browser process can host many tabs.
+    /// This can corroborate continuity after approval, never authorize a call.
+    struct ChromeInput: Hashable {
+        let pid: Int32
+        let object: UInt32
+    }
+
     struct Result {
         /// Native input, or Chrome audio in a verified Meet call.
         var active: Bool
@@ -91,6 +98,7 @@ enum MicActivityMonitor {
         // An output stream alone never triggers an invitation. It can keep
         // a call alive while its microphone is muted or disconnected.
         var outputFamilies: Set<String> = []
+        var singleChromeInput: ChromeInput?
     }
 
     /// - Parameters:
@@ -130,9 +138,13 @@ enum MicActivityMonitor {
         var names: [String] = []
         var families: [String] = []
         var browser: GoogleMeetMonitor.Status?
+        var chromeInputs = Set<ChromeInput>()
         for holder in processes where eligible(holder, apps: callApps, ignoring: ignoring) {
             if chrome(holder) {
                 browser = meetStatus
+                if holder.runningInput, holder.pid > 0, holder.object != 0 {
+                    chromeInputs.insert(ChromeInput(pid: holder.pid, object: holder.object))
+                }
                 continue
             }
             names.append(holder.name)
@@ -154,6 +166,7 @@ enum MicActivityMonitor {
             allHolders: processes.filter(\.runningInput).map(\.name),
             meetStatus: browser,
             outputFamilies: Set(AudioProcesses.matching(families: callApps, in: processes)
-                .filter(\.runningOutput).compactMap { AudioProcesses.family(of: $0, knownApps: callApps) }))
+                .filter(\.runningOutput).compactMap { AudioProcesses.family(of: $0, knownApps: callApps) }),
+            singleChromeInput: chromeInputs.count == 1 ? chromeInputs.first : nil)
     }
 }

@@ -432,6 +432,11 @@ final class AppController {
             self?.meetingPrompt.show(appName: name, respond: answer)
         }
         autoRecord.meetingWatch?.dismiss = { [weak self] in self?.meetingPrompt.dismiss() }
+        autoRecord.meetingWatch?.approvalLost = { [weak self] in
+            let hint = "Return to Google Meet and click Record now in MeetFlow."
+            self?.window.showRecordingHint(hint)
+            notifyUser(title: "MeetFlow · Recording didn’t start", body: hint, replacing: Self.startFailedBanner)
+        }
         autoRecord.meetingWatch?.verifiedTab = { [weak self] identity in
             guard let self, self.session?.isPaused == false, self.session?.summaryAllowed == true,
                   let room = GoogleMeetMonitor.verifiedCode(matching: identity) else { return }
@@ -1099,9 +1104,10 @@ final class AppController {
         // manifest is kept, and the next launch's recovery finishes it and
         // hands it to the queue.
         let queue = finished ? transcription : nil
-        if finished, reason == "call-ended", Home.current.usesMeetFlow {
-            notifyUser(title: "MeetFlow · Meeting ended",
-                       body: "Recording saved. Preparing your transcript.", opening: dir)
+        if finished, reason == "meet-unverified", Home.current.usesMeetFlow {
+            notifyUser(title: "MeetFlow · Recording stopped",
+                       body: "Audio saved. If you’re still on the call, return to Meet and click Record now in MeetFlow.",
+                       opening: dir)
         }
         if !finished {
             FileHandle.standardError.write(Data(

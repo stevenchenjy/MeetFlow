@@ -49,6 +49,15 @@ struct MeetingWatchTests {
                         meetStatus: room == nil ? nil : .inCall, meetRoom: room)
         }
 
+        func chrome(room: Int?, input: Bool = true, object: UInt32 = 42, pid: Int32 = 101) {
+            let chrome = GoogleMeetMonitor.bundleID
+            let process = AudioProcesses.Process(object: object, pid: pid, bundleID: chrome + ".helper",
+                                                 name: "Chrome", runningInput: input, runningOutput: true)
+            mic = MicActivityMonitor.evaluate(processes: [process], callApps: rule.callApps,
+                                              meetStatus: room == nil ? .unverified : .inCall)
+            mic.meetRoom = room
+        }
+
         func tick(_ seconds: TimeInterval = 0) {
             now.addTimeInterval(seconds)
             controller.tick()
@@ -272,6 +281,198 @@ struct MeetingWatchTests {
         #expect(r.stops == ["call-ended", "call-ended"])
     }
 
+    @Test("A continuous Chrome microphone keeps one approved recording across repeated tab switches")
+    func hiddenCall() throws {
+        let r = Rig()
+        r.chrome(room: 12)
+        r.tick()
+        r.tick(3)
+        try r.accept()
+        r.tick(1)
+        for hidden in [20.0, 33, 42, 19] {
+            r.chrome(room: nil)
+            r.tick(1)
+            r.tick(hidden)
+            #expect(r.session != nil)
+            #expect(r.watch.sourceStatus.contains("audio connected"))
+            r.chrome(room: 12)
+            r.tick(1)
+            r.tick(3)
+        }
+        #expect(r.offers == ["Google Meet"])
+        #expect(r.starts.count == 1)
+        #expect(r.stops.isEmpty)
+        r.signal([])
+        r.tick()
+        r.tick(15)
+        #expect(r.stops == ["call-ended"])
+        r.offer(meet, room: 12)
+        #expect(r.offers.count == 2)
+        #expect(r.starts.count == 1)
+    }
+
+    @Test("An interrupted or replaced Chrome microphone cannot carry over the room approval")
+    func newInput() throws {
+        for change in ["process", "device", "interrupted", "permission"] {
+            let r = Rig()
+            r.chrome(room: 12)
+            r.manual(meet)
+            r.chrome(room: nil)
+            r.tick()
+            switch change {
+            case "process": r.chrome(room: nil, pid: 77)
+            case "device": r.chrome(room: nil, object: 22)
+            case "interrupted": r.chrome(room: nil, input: false)
+            default: r.mic.meetStatus = .needsAccessibility
+            }
+            r.tick(1)
+            r.chrome(room: nil)
+            r.tick(14)
+            #expect(r.stops.isEmpty)
+            r.tick(1)
+            #expect(r.stops == ["meet-unverified"])
+            r.offer(meet, room: 12)
+            #expect(r.offers.isEmpty)
+            r.offer(meet, room: 99)
+            #expect(r.offers.count == 1)
+        }
+    }
+
+    @Test("An unlinked hidden tab with playback alone cannot restart the same prompt")
+    func uncertainEnd() throws {
+        let r = Rig()
+        r.offer(meet, room: 12)
+        try r.accept()
+        r.tick(1)
+        r.chrome(room: nil, input: false)
+        r.tick()
+        r.tick(15)
+        #expect(r.stops == ["meet-unverified"])
+        r.tick(180)
+        r.offer(meet, room: 12)
+        #expect(r.session == nil)
+        #expect(r.offers.count == 1)
+        r.signal([])
+        r.tick()
+        r.tick(15)
+        r.offer(meet, room: 12)
+        #expect(r.offers.count == 2)
+        #expect(r.starts.count == 1)
+    }
+
+    @Test("Manual stop and Skip hold across a hidden tab until a real disconnect", arguments: [false, true])
+    func hiddenAfterChoice(record: Bool) throws {
+        let r = Rig()
+        r.offer(meet, room: 12)
+        let reply = try #require(r.replies.first)
+        reply(record)
+        r.tick(1)
+        if record { r.controller.noteManualStop(); r.session = nil }
+        r.chrome(room: nil)
+        r.tick()
+        r.tick(100)
+        r.offer(meet, room: 12)
+        #expect(r.offers.count == 1)
+        #expect(r.session == nil)
+        r.signal([])
+        r.tick()
+        r.tick(15)
+        r.offer(meet, room: 12)
+        #expect(r.offers.count == 2)
+    }
+
+    @Test("A brief lost observation after Record waits for the same room, never another meeting")
+    func approvalRecheck() throws {
+        for room in [12, 99] {
+            let r = Rig()
+            r.offer(meet, room: 12)
+            try r.accept()
+            r.chrome(room: nil)
+            r.tick(1)
+            #expect(r.session == nil)
+            r.chrome(room: room)
+            r.tick(1)
+            #expect(r.starts.count == (room == 12 ? 1 : 0))
+            #expect(r.offers.count == 1)
+        }
+        let expired = Rig()
+        var lost = 0
+        expired.watch.approvalLost = { lost += 1 }
+        expired.offer(meet, room: 12)
+        try expired.accept()
+        expired.chrome(room: nil)
+        expired.tick(1)
+        expired.chrome(room: 12)
+        expired.tick(10)
+        expired.tick(60)
+        #expect(expired.session == nil)
+        #expect(lost == 1)
+    }
+
+    @Test("Two joins get exactly two prompts despite flapping Meet controls before and after approval")
+    func twoJoins() throws {
+        let r = Rig()
+        for join in 1...2 {
+            r.chrome(room: 12)
+            r.tick()
+            r.tick(3)
+            r.chrome(room: nil)
+            r.tick(1)
+            #expect(r.dismissals == join - 1)
+            try r.accept()
+            r.chrome(room: 12)
+            r.tick(1)
+            #expect(r.starts.count == join)
+            r.watch.linkedTabIsLive = { $0 == 12 }
+            for _ in 0..<5 {
+                r.chrome(room: nil, input: false)
+                r.tick(1)
+                r.tick(180)
+                r.chrome(room: 12)
+                r.tick(1)
+                r.tick(5)
+            }
+            #expect(r.offers.count == join)
+            #expect(r.session != nil)
+            r.signal([])
+            r.tick()
+            r.tick(15)
+            #expect(r.stops.count == join)
+            r.tick(90)
+        }
+        #expect(r.offers.count == 2)
+        #expect(r.starts.count == 2)
+    }
+
+    @Test("A stale link cannot transfer the hidden grace period to a new Chrome input")
+    func staleLink() {
+        let r = Rig()
+        r.chrome(room: 12)
+        r.manual(meet)
+        r.watch.linkedTabIsLive = { $0 == 12 }
+        r.chrome(room: nil, object: 11)
+        r.tick()
+        r.watch.linkedTabIsLive = { _ in false }
+        r.tick(2)
+        r.tick(15)
+        #expect(r.stops == ["meet-unverified"])
+    }
+
+    @Test("Browser input alone cannot hold a recording past the one-minute recovery limit")
+    func hiddenGrace() {
+        let r = Rig()
+        r.chrome(room: 12)
+        r.manual(meet)
+        r.chrome(room: nil)
+        r.tick()
+        r.tick(59)
+        #expect(r.watch.sourceStatus.contains("Stopping in 1s"))
+        r.tick(1)
+        r.offer(meet, room: 12)
+        #expect(r.stops == ["meet-unverified"])
+        #expect(r.offers.isEmpty)
+    }
+
     @Test("A verified Meet ends despite other Chrome playback, room changes stop immediately")
     func meetStops() throws {
         let r = Rig()
@@ -287,12 +488,12 @@ struct MeetingWatchTests {
         r.tick(14)
         r.session?.lastSystemSoundAt = r.now
         r.tick(1)
-        #expect(r.stops == ["call-ended"])
+        #expect(r.stops == ["meet-unverified"])
         r.signal([meet], room: 13)
         r.manual(meet)
         r.signal([meet], room: 14)
         r.tick(1)
-        #expect(r.stops == ["call-ended", "call-ended"])
+        #expect(r.stops == ["meet-unverified", "call-ended"])
     }
 
     @Test("A manually selected floating Meet waits for Chrome audio before arming")

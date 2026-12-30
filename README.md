@@ -14,7 +14,7 @@ Open [**Meeting library**](WORKFLOW.md#read-and-organize-your-meetings) from the
 
 With [**MeetFlow Slides 0.2.0**](WORKFLOW.md#keep-a-google-meet-tab-connected-in-the-background) installed, join Google Meet in Chrome and click **Record** in the Mac prompt. Wait for **Meet tab linked** before switching tabs. The extension can then follow the presenter’s video in the background. Leave automatic picture-in-picture off so the presentation stays in that tab. Other audible Chrome tabs can still enter the recording.
 
-Without a link, [keep Meet visible in its own window](WORKFLOW.md#browse-during-a-google-meet-call). Switching tabs can pause snapshots and stop recording after 15 seconds.
+Without a link, [keep Meet visible in its own window](WORKFLOW.md#browse-during-a-google-meet-call). Switching tabs pauses automatic snapshots. A continuous Chrome microphone gives you up to a minute to return. Without that signal the usual 15-second countdown applies.
 
 ## Record only after approval
 
@@ -22,7 +22,7 @@ Without a link, [keep Meet visible in its own window](WORKFLOW.md#browse-during-
 
 <img src="docs/meeting-prompt.png" width="342" alt="MeetFlow asks whether to record a Google Meet call with Skip and Record buttons">
 
-Both prompted and manual recordings watch for the meeting to end. There is a 15-second reconnect window, followed by local transcription and optional Codex minutes. A switch to a different verified Meet room stops the previous recording immediately. [End detection and limits](WORKFLOW.md#after-a-call).
+Both prompted and manual recordings watch for the meeting to end. There is a 15-second reconnect window, followed by local transcription and optional Codex minutes. MeetFlow remembers your choice when Chrome hides the call controls. After a disconnect and a new join, it asks again. A switch to a different verified Meet room stops the previous recording immediately. [End detection and limits](WORKFLOW.md#after-a-call).
 
 ## Google Meet in a floating window
 
@@ -48,7 +48,7 @@ See [long meetings](WORKFLOW.md#long-meetings) for the storage and thermal limit
 
 ## First use
 
-Open **MeetFlow.app** (version 0.1.9) once previous recordings and processing are finished and the older copy has quit. If building from the source here, use the [build instructions](#cli-and-development) to produce **dist/MeetFlow.app**. Choose a permanent location before granting permissions and run one copy at a time.
+Open **MeetFlow.app** (version 0.1.10) once previous recordings and processing are finished and the older copy has quit. If building from the source here, use the [build instructions](#cli-and-development) to produce **dist/MeetFlow.app**. Choose a permanent location before granting permissions and run one copy at a time.
 
 1. Click **Setup** (⌘,) and grant microphone access. **Play test tone** is optional. For Google Meet in Chrome, enable Accessibility and keep the call visible until linked.
 2. Leave **Ask to record meetings** on. Optionally select **Open at login**. For a manual start, choose a client in Audio source or use Detect call.

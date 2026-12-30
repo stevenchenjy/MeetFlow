@@ -339,6 +339,9 @@ final class AutoRecordController {
                 } else {
                     lastDecision = "Couldn’t start. Use Record now to try again."
                 }
+            case .lostMeet:
+                lastDecision = "Lost track of Google Meet. Use Record now to resume."
+                stop("meet-unverified")
             case .stop:
                 lastDecision = "Call ended"
                 stop("call-ended")

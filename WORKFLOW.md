@@ -9,9 +9,9 @@ MeetFlow uses the same setup every day. Whisper detects the spoken language on t
 Open MeetFlow and allow microphone access. Leave **Ask to record meetings** on in **Setup**. The app checks supported meeting apps locally while it runs. For Google Meet, allow Accessibility and keep the full call tab visible until linked. For a prompt after each login, enable **Open at login**.
 
 1. Join your meeting. After about three seconds of a stable call signal, a small **Record this meeting?** panel appears near the top right of the display with the pointer. It leaves keyboard focus with your call.
-2. Once everyone agrees, click **Record**. Recording starts after the next check of that meeting. Nothing before approval is recorded. **Skip** or a minute without an answer dismisses the prompt. Use **Record now** if you change your mind.
+2. Once everyone agrees, click **Record**. Recording starts when the next check confirms that meeting. If Meet briefly hides its controls, MeetFlow waits up to four seconds for the same room. Check for the red timer. Nothing before approval is recorded. **Skip** or a minute without an answer dismisses the prompt. Use **Record now** if you change your mind.
 3. Leave the meeting normally. A countdown gives the call about 15 seconds to reconnect. If it stays disconnected, MeetFlow stops and saves your recording, then starts the local transcript and any enabled notes. A change to a different verified Google Meet room stops the old recording immediately.
-4. Open **Meeting library** to read the transcript and notes. You can always click **Stop recording** yourself.
+4. A single notification tells you when the recap or transcript is ready. Open **Meeting library** to read it. You can always click **Stop recording** yourself.
 
 ## Read and organize your meetings
 
@@ -39,7 +39,7 @@ Without a linked extension, [drag the Meet tab into its own Chrome window](https
 | --- | --- |
 | Meet stays visible in a dedicated window | MeetFlow can keep checking that window for stable shared slides while you work elsewhere. It saves up to six stills from the meeting view. |
 | **Meet tab linked** appears | You can switch tabs. The extension continues checking the approved Meet tab. Keep the presentation in that tab. |
-| You switch tabs without a link | Automatic snapshots pause. A verified call can stop recording after about 15 seconds without its call controls. Return to the same Meet tab before the countdown expires. |
+| You switch tabs without a link | Automatic snapshots pause. Return to the same Meet tab. If the same Chrome microphone stays connected, MeetFlow allows up to a minute to recover the room. Otherwise the usual 15-second countdown applies. |
 | You use the manual window picker | Any tab shown in that window can enter the recap. Keep unrelated content out of that window. |
 
 ## Record a floating Google Meet window
@@ -99,7 +99,9 @@ Click **Save**. The main panel displays your current prompt and notes settings. 
 
 ## After a call
 
-For a desktop client, the app checks that the original client’s input and output streams have stopped and that remote audio is quiet. A quiet conversation alone does not end the recording. A client that keeps audio devices open after leaving can delay detection. For a verified Meet without a linked tab, losing the call controls for about 15 seconds can trigger a stop even if other Chrome tabs are audible. Keep Meet visible in its own window. A hidden tab or lost Accessibility permission can end a recording early.
+For a desktop client, the app checks that the original client’s input and output streams have stopped and that remote audio is quiet. A quiet conversation alone does not end the recording. A client that keeps audio devices open after leaving can delay detection. For Google Meet, a live link to the same room and Chrome audio keep the recording active when the tab is hidden. Without that link, the same uninterrupted Chrome microphone can extend the recovery window to one minute, including the countdown. Chrome audio output alone cannot extend it. If another tab keeps the same microphone open after you leave, use **Stop recording** to end promptly.
+
+A missing Meet window while Chrome still has audio does not reset your choice. If MeetFlow loses the room and stops, it saves your audio and sends one recovery notice. Return to the call and click **Record now** to start a new file. A sustained Chrome audio disconnect clears the previous choice so a genuine rejoin can prompt again. A new verified room always requires fresh approval.
 
 Even short approved recordings are kept. The duration limit, sleep or a lost audio source can end a session. Check both ends of important calls.
 
